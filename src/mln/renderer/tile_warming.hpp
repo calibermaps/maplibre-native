@@ -44,6 +44,8 @@ TileWarmingOptions& tileWarmingOptions();
 
 /// For measurements: how long the tiles of the view were missing under terrain, summed over
 /// tiles, for raster sources [0], the terrain's elevation source [1] and every other source [2].
+/// One set for the process, written only while `enabled` and without a lock: for a run with one
+/// map. `enabled` is set before the map is made (a test, or MLN_TILE_WARMING_LOG).
 struct TileWarmingStats {
     bool enabled = false;
     std::array<double, 3> missingTileSeconds{{0.0, 0.0, 0.0}};

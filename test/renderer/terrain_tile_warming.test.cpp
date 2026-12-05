@@ -480,7 +480,7 @@ public:
             }
         }
         fileSource->resetCounts();
-        tileWarmingStats() = TileWarmingStats{};
+        tileWarmingStats() = TileWarmingStats{.enabled = true};
     }
 
     /// A pan north at 150 screen points per second, the pace of a slow drag

@@ -6,8 +6,9 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
-#include <cstdio>
 #include <cstdlib>
+#include <fstream>
+#include <iomanip>
 #include <numbers>
 #include <sstream>
 #include <string>
@@ -18,6 +19,8 @@ namespace {
 
 TileWarmingOptions optionsFromEnvironment() {
     TileWarmingOptions options;
+    // Read once, before any other thread of the map is up
+    // NOLINTNEXTLINE(concurrency-mt-unsafe)
     const char* value = std::getenv("MLN_TILE_WARMING");
     if (!value || !*value) {
         return options;
@@ -28,7 +31,7 @@ TileWarmingOptions optionsFromEnvironment() {
         const auto equals = item.find('=');
         if (equals == std::string::npos) continue;
         const std::string key = item.substr(0, equals);
-        const double number = std::atof(item.c_str() + equals + 1);
+        const double number = std::strtod(item.c_str() + equals + 1, nullptr);
         if (key == "lookahead") options.lookAheadSeconds = number;
         if (key == "inflight") options.maxInFlight = static_cast<std::size_t>(std::max(0.0, number));
         if (key == "maxpitch") options.maxPitchDegrees = number;
@@ -65,6 +68,7 @@ double pixels(const TransformState& state, double latitude, double dLatitude, do
 namespace {
 
 const char* statsLogPath() {
+    // NOLINTNEXTLINE(concurrency-mt-unsafe)
     static const char* path = std::getenv("MLN_TILE_WARMING_LOG");
     return path && *path ? path : nullptr;
 }
@@ -87,31 +91,17 @@ void logTileWarmingStats(const TileWarmingShared& shared, const bool fetchingAhe
     const auto now = std::chrono::steady_clock::now();
     if (now - written < std::chrono::seconds(1)) return;
     written = now;
-    std::FILE* file = std::fopen(path, "a");
+    std::ofstream file(path, std::ios::app);
     if (!file) return;
     const TileWarmingStats& stats = tileWarmingStats();
     const double wallClock = std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
-    std::fprintf(file,
-                 "%.3f on=%d missRaster=%.3f missDem=%.3f missOther=%.3f nearRaster=%.3f nearDem=%.3f "
-                 "nearOther=%.3f made=%zu answered=%zu letGo=%zu waitedOut=%zu used=%zu inFlight=%zu "
-                 "viewPending=%zu roundTrip=%.3f\n",
-                 wallClock,
-                 fetchingAhead ? 1 : 0,
-                 stats.missingTileSeconds[0],
-                 stats.missingTileSeconds[1],
-                 stats.missingTileSeconds[2],
-                 stats.missingNearTileSeconds[0],
-                 stats.missingNearTileSeconds[1],
-                 stats.missingNearTileSeconds[2],
-                 stats.aheadMade,
-                 stats.aheadAnswered,
-                 stats.aheadLetGo,
-                 stats.aheadWaitedOut,
-                 stats.aheadUsed,
-                 shared.inFlight,
-                 shared.viewPending,
-                 shared.roundTripSeconds);
-    std::fclose(file);
+    file << std::fixed << std::setprecision(3) << wallClock << " on=" << (fetchingAhead ? 1 : 0)
+         << " missRaster=" << stats.missingTileSeconds[0] << " missDem=" << stats.missingTileSeconds[1]
+         << " missOther=" << stats.missingTileSeconds[2] << " nearRaster=" << stats.missingNearTileSeconds[0]
+         << " nearDem=" << stats.missingNearTileSeconds[1] << " nearOther=" << stats.missingNearTileSeconds[2]
+         << " made=" << stats.aheadMade << " answered=" << stats.aheadAnswered << " letGo=" << stats.aheadLetGo
+         << " waitedOut=" << stats.aheadWaitedOut << " used=" << stats.aheadUsed << " inFlight=" << shared.inFlight
+         << " viewPending=" << shared.viewPending << " roundTrip=" << shared.roundTripSeconds << '\n';
 }
 
 TileWarmingOptions& tileWarmingOptions() {
