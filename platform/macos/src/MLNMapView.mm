@@ -794,6 +794,14 @@ public:
   return MLNTerrainLoadModeFromMBGL(_mbglMap->getTerrainLoadMode());
 }
 
+- (void)setTerrainFetchesTilesAhead:(BOOL)terrainFetchesTilesAhead {
+  _mbglMap->setTerrainFetchAhead(terrainFetchesTilesAhead);
+}
+
+- (BOOL)terrainFetchesTilesAhead {
+  return _mbglMap->getTerrainFetchAhead();
+}
+
 - (void)setTerrainSkirtLength:(MLNTerrainSkirtLength)terrainSkirtLength {
   _mbglMap->setTerrainSkirtLength(MLNTerrainSkirtLengthToMBGL(terrainSkirtLength));
 }

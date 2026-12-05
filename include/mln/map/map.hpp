@@ -252,6 +252,14 @@ public:
     void setTerrainLoadMode(TerrainLoadMode mode);
     TerrainLoadMode getTerrainLoadMode() const;
 
+    /// With 3D terrain on and the camera moving: whether the raster and elevation tiles its
+    /// motion is about to bring into view are fetched ahead of it. A tile fetched ahead is not
+    /// decoded or held, its response waits in the file source's cache, and such requests are
+    /// made only while request slots are free. Default is off. No effect when terrain is not
+    /// enabled, in a map that is not continuous, or with a file source that has no cache.
+    void setTerrainFetchAhead(bool enabled);
+    bool getTerrainFetchAhead() const;
+
     /// Selects whether terrain tiles are skirted (see TerrainSkirtLength). Default is Auto.
     /// None suits a map drawn over a transparent background, where the skirts would show as
     /// vertical artifacts; Shared keeps the skirts between tiles and drops them at the end of the
