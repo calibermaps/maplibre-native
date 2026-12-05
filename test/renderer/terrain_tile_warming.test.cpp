@@ -6,6 +6,7 @@
 #include <mln/map/camera.hpp>
 #include <mln/map/map_options.hpp>
 #include <mln/map/mode.hpp>
+#include <mln/map/transform_state.hpp>
 #include <mln/renderer/tile_warming.hpp>
 #include <mln/storage/file_source.hpp>
 #include <mln/storage/resource.hpp>
@@ -26,6 +27,7 @@
 #include <cstdlib>
 #include <deque>
 #include <functional>
+#include <limits>
 #include <map>
 #include <numbers>
 #include <numeric>
@@ -87,13 +89,24 @@ public:
     };
 
     double latency = 0.02;
+    /// For requests ahead of the view; below 0, `latency`
+    double aheadLatency = -1;
     size_t slots = 20;
+    /// A request whose URL has this in it is never answered
+    std::string stalled;
+    /// A request whose URL has this in it is answered with no content
+    std::string empty;
+    bool cacheOnlyRequests = true;
     std::string demTile = flatTile(1, 173, 176);
     std::string imageTile = flatTile(120, 140, 90);
 
     std::map<std::string, TileStats> tiles;
     size_t viewStarted = 0;
     size_t aheadStarted = 0;
+    /// Requests ahead made, started or not, and the most of them unanswered at one time
+    size_t aheadAsked = 0;
+    size_t aheadPeak = 0;
+    std::set<std::string> aheadURLs;
     size_t aheadCanceledOnWire = 0;
     size_t aheadCanceledWaiting = 0;
     size_t viewCanceledOnWire = 0;
@@ -108,6 +121,12 @@ public:
             if (stats.firstAsked < 0) stats.firstAsked = monotonicSeconds();
         }
         live.insert(id);
+        if (ahead) {
+            ++aheadAsked;
+            aheadURLs.insert(resource.url);
+            liveAhead.insert(id);
+            aheadPeak = std::max(aheadPeak, liveAhead.size());
+        }
         const bool inCache = cache.contains(resource.url);
         if (resource.loadingMethod == Resource::LoadingMethod::NetworkOnly && resource.priorExpires &&
             *resource.priorExpires > util::now()) {
@@ -128,6 +147,7 @@ public:
 
     void cancel(uint64_t id) {
         if (!live.erase(id)) return;
+        liveAhead.erase(id);
         const double now = monotonicSeconds();
         for (auto& queue : waiting) {
             for (const auto& pending : queue) {
@@ -190,6 +210,7 @@ public:
         }
         for (auto& pending : done) {
             if (!live.erase(pending.id)) continue;
+            liveAhead.erase(pending.id);
             cache.insert(pending.resource.url);
             auto& stats = tiles[pending.resource.url];
             if (pending.ahead) {
@@ -202,7 +223,11 @@ public:
                 }
             }
             Response response;
-            response.data = std::make_shared<std::string>(payload(pending.resource.url));
+            if (has(pending.resource.url, empty)) {
+                response.noContent = true;
+            } else {
+                response.data = std::make_shared<std::string>(payload(pending.resource.url));
+            }
             response.expires = util::now() + std::chrono::hours(1);
             pending.callback(response);
         }
@@ -212,7 +237,9 @@ public:
                 Pending pending = std::move(queue.front());
                 queue.pop_front();
                 if (!live.contains(pending.id)) continue;
-                pending.finish = now + latency;
+                pending.finish = has(pending.resource.url, stalled)
+                                     ? std::numeric_limits<double>::infinity()
+                                     : now + (pending.ahead && aheadLatency >= 0 ? aheadLatency : latency);
                 (pending.ahead ? aheadStarted : viewStarted)++;
                 onWire.push_back(std::move(pending));
             }
@@ -223,13 +250,26 @@ public:
         return onWire.empty() && cacheLookups.empty() && waiting[0].empty() && waiting[1].empty() && waiting[2].empty();
     }
 
+    /// Requests ahead of the view that are waiting or on the wire
+    size_t aheadAlive() const { return liveAhead.size(); }
+
+    /// Requests on the wire that will never be answered
+    size_t stalledOnWire() const {
+        return static_cast<size_t>(std::count_if(onWire.begin(), onWire.end(), [&](const Pending& pending) {
+            return live.contains(pending.id) && has(pending.resource.url, stalled);
+        }));
+    }
+
     void resetCounts() {
         tiles.clear();
         viewStarted = aheadStarted = aheadCanceledOnWire = aheadCanceledWaiting = viewCanceledOnWire = 0;
+        aheadAsked = 0;
+        aheadURLs.clear();
+        aheadPeak = liveAhead.size();
     }
 
     bool canRequest(const Resource&) const override { return true; }
-    bool supportsCacheOnlyRequests() const override { return true; }
+    bool supportsCacheOnlyRequests() const override { return cacheOnlyRequests; }
     void setResourceOptions(ResourceOptions) override {}
     ResourceOptions getResourceOptions() override { return ResourceOptions::Default(); }
     void setClientOptions(ClientOptions) override {}
@@ -249,12 +289,17 @@ private:
         if (stats.ready < 0) stats.gaveUp = now;
     }
 
+    static bool has(const std::string& url, const std::string& part) {
+        return !part.empty() && url.find(part) != std::string::npos;
+    }
+
     const std::string& payload(const std::string& url) const {
         return url.find("/dem/") != std::string::npos ? demTile : imageTile;
     }
 
     uint64_t lastID = 0;
     std::set<uint64_t> live;
+    std::set<uint64_t> liveAhead;
     std::set<std::string> cache;
     std::vector<Pending> cacheLookups;
     std::array<std::deque<Pending>, 3> waiting;
@@ -337,6 +382,162 @@ Journey journeyNamed(const std::string& name, double speed /* metres per second 
     throw std::runtime_error("unknown journey " + name);
 }
 
+// The same with two vector sources drawn over the imagery, as the app's maps have
+const char* vectorStyle = R"STYLE({
+  "version": 8,
+  "sources": {
+    "dem": {
+      "type": "raster-dem",
+      "tiles": ["http://example.com/dem/{z}-{x}-{y}.png"],
+      "encoding": "mapbox",
+      "maxzoom": 17,
+      "tileSize": 256
+    },
+    "image": {
+      "type": "raster",
+      "tiles": ["http://example.com/image/{z}-{x}-{y}.png"],
+      "maxzoom": 17,
+      "tileSize": 256
+    },
+    "lines": {
+      "type": "vector",
+      "tiles": ["http://example.com/lines/{z}-{x}-{y}.mvt"],
+      "maxzoom": 17
+    },
+    "lines2": {
+      "type": "vector",
+      "tiles": ["http://example.com/lines2/{z}-{x}-{y}.mvt"],
+      "maxzoom": 17
+    }
+  },
+  "terrain": {"source": "dem", "exaggeration": 1.0},
+  "layers": [
+    {"id": "image", "type": "raster", "source": "image"},
+    {"id": "lines", "type": "line", "source": "lines", "source-layer": "lines"},
+    {"id": "lines2", "type": "line", "source": "lines2", "source-layer": "lines"}
+  ]
+})STYLE";
+
+const LatLng testStart{38.15224, -120.83795};
+
+// A continuous map with terrain at a tilt of 60 degrees over a LinkFileSource, moved by the test
+// in real time: the camera's motion is measured against the clock.
+class WarmingTest {
+public:
+    explicit WarmingTest(const char* style = benchStyle)
+        : map(frontend,
+              MapObserver::nullObserver(),
+              fileSource,
+              MapOptions().withMapMode(MapMode::Continuous).withSize(frontend.getSize())) {
+        map.setTerrainLoadMode(TerrainLoadMode::Balanced);
+        map.getStyle().loadJSON(style);
+        map.setBounds(BoundOptions().withMaxPitch(85.0));
+    }
+
+    ~WarmingTest() {
+        tileWarmingOptions() = savedOptions;
+        tileWarmingStats() = TileWarmingStats{};
+    }
+
+    void jumpTo(const Camera& camera) {
+        const double latitude = testStart.latitude() + camera.north / 111320.0;
+        const double longitude = testStart.longitude() +
+                                 camera.east / (111320.0 * std::cos(testStart.latitude() * std::numbers::pi / 180.0));
+        map.jumpTo(CameraOptions()
+                       .withCenter(LatLng{latitude, longitude})
+                       .withZoom(camera.zoom)
+                       .withBearing(camera.bearing)
+                       .withPitch(60.0));
+    }
+
+    void turnLoop() {
+        fileSource->pump();
+        loop.runOnce();
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+
+    void runFor(double seconds) {
+        const double began = monotonicSeconds();
+        while (monotonicSeconds() - began < seconds) turnLoop();
+    }
+
+    /// The start view, loaded over a fast link; then the counts start from nothing.
+    void loadStart(double atMost = 20.0) {
+        jumpTo(Camera{});
+        const double began = monotonicSeconds();
+        double quietSince = -1;
+        while (monotonicSeconds() - began < atMost) {
+            turnLoop();
+            const bool quiet = fileSource->stalled.empty() ? fileSource->quiet()
+                                                           : fileSource->stalledOnWire() == stalledBefore;
+            stalledBefore = fileSource->stalledOnWire();
+            if (!quiet) {
+                quietSince = -1;
+            } else if (quietSince < 0) {
+                quietSince = monotonicSeconds();
+            } else if (monotonicSeconds() - quietSince >= 0.4) {
+                break;
+            }
+        }
+        fileSource->resetCounts();
+        tileWarmingStats() = TileWarmingStats{};
+    }
+
+    /// A pan north at 150 screen points per second, the pace of a slow drag
+    void pan(double seconds, const std::function<void(double)>& during = {}) {
+        const double speed = 150.0 * metresPerPoint(testStart.latitude(), 15.6);
+        const double began = monotonicSeconds();
+        for (double t = 0; t < seconds; t = monotonicSeconds() - began) {
+            jumpTo(Camera{.north = travelled + speed * t});
+            turnLoop();
+            if (during) during(t);
+        }
+        travelled += speed * seconds;
+    }
+
+    util::RunLoop loop;
+    std::shared_ptr<LinkFileSource> fileSource = std::make_shared<LinkFileSource>();
+    HeadlessFrontend frontend{Size{393, 852}, 1};
+    MapAdapter map;
+
+private:
+    TileWarmingOptions savedOptions = tileWarmingOptions();
+    double travelled = 0;
+    size_t stalledBefore = 0;
+};
+
+// Frames of a camera moving at fixed rates, a sixtieth of a second apart
+struct Frames {
+    TransformState state;
+    TimePoint time = Clock::now();
+    double latitude = 38.0;
+    double longitude = -120.0;
+    double zoom = 15.0;
+    double bearing = 0.0; // radians
+
+    Frames() {
+        state.setSize(Size{400, 800});
+        apply();
+    }
+
+    void apply() {
+        state.setLatLngZoom(LatLng{latitude, longitude}, zoom);
+        state.setBearing(bearing);
+    }
+
+    std::optional<TransformState> step(CameraPredictor& predictor,
+                                       double seconds,
+                                       double dLatitude = 0,
+                                       double dBearing = 0,
+                                       double frame = 1.0 / 60.0) {
+        latitude += dLatitude;
+        bearing += dBearing;
+        apply();
+        time += std::chrono::duration_cast<Duration>(std::chrono::duration<double>(frame));
+        return predictor.predict(state, time, seconds);
+    }
+};
+
 std::map<std::string, std::string> parseSpec(const char* spec) {
     std::map<std::string, std::string> out;
     std::stringstream list(spec);
@@ -367,8 +568,8 @@ TEST(TerrainTileWarming, Bench) {
     const double turnRate = number("turn", 20);
     const LatLng start{38.15224, -120.83795};
 
+    const bool fetchAhead = number("warming", 0) != 0;
     TileWarmingOptions& options = tileWarmingOptions();
-    options.enabled = number("warming", 0) != 0;
     options.lookAheadSeconds = number("lookahead", 0.0);
     options.maxInFlight = static_cast<size_t>(number("inflight", 12));
     options.handOverSeconds = number("handover", 2.0);
@@ -383,8 +584,10 @@ TEST(TerrainTileWarming, Bench) {
                    fileSource,
                    MapOptions().withMapMode(MapMode::Continuous).withSize(frontend.getSize()));
     map.setTerrainLoadMode(TerrainLoadMode::Balanced);
-    map.getStyle().loadJSON(benchStyle);
+    map.setTerrainFetchAhead(fetchAhead);
+    map.getStyle().loadJSON(spec.contains("vector") ? vectorStyle : benchStyle);
     map.setBounds(BoundOptions().withMaxPitch(85.0));
+    if (spec.contains("vector")) fileSource->empty = "/lines";
 
     const Journey journey = journeyNamed(
         journeyName, pointsPerSecond * metresPerPoint(start.latitude(), 15.6), turnRate);
@@ -481,7 +684,7 @@ TEST(TerrainTileWarming, Bench) {
         latency,
         pointsPerSecond,
         turnRate,
-        options.enabled ? 1 : 0,
+        fetchAhead ? 1 : 0,
         options.lookAheadSeconds,
         options.maxInFlight,
         options.handOverSeconds,
@@ -507,4 +710,217 @@ TEST(TerrainTileWarming, Bench) {
         fileSource->viewCanceledOnWire,
         journeyTurns / journey.seconds);
     std::fflush(stdout);
+}
+
+TEST(TerrainTileWarming, PredictorCarriesAPanForward) {
+    CameraPredictor predictor;
+    Frames frames;
+    // 0.0006 degrees of latitude a second: about 100 screen points a second at this zoom
+    const double perFrame = 0.0006 / 60.0;
+    std::optional<TransformState> ahead;
+    for (int i = 0; i < 60; ++i) ahead = frames.step(predictor, 1.0, perFrame);
+    ASSERT_TRUE(ahead);
+    EXPECT_FALSE(predictor.jumped());
+    EXPECT_NEAR(ahead->getLatLng().latitude(), frames.latitude + 0.0006, 0.00006);
+    EXPECT_NEAR(ahead->getLatLng().longitude(), frames.longitude, 1e-9);
+    EXPECT_NEAR(ahead->getZoom(), frames.zoom, 1e-9);
+}
+
+TEST(TerrainTileWarming, PredictorCarriesATurnForwardAcrossSouth) {
+    CameraPredictor predictor;
+    Frames frames;
+    // 20 degrees a second, starting just short of the bearing where the angle wraps
+    frames.bearing = 170.0 * std::numbers::pi / 180.0;
+    frames.apply();
+    const double perFrame = 20.0 / 60.0 * std::numbers::pi / 180.0;
+    std::optional<TransformState> ahead;
+    for (int i = 0; i < 60; ++i) ahead = frames.step(predictor, 1.0, 0, perFrame);
+    ASSERT_TRUE(ahead);
+    EXPECT_FALSE(predictor.jumped());
+    // 170 + 20 turned + 20 ahead = 210 degrees
+    const double expected = 210.0 * std::numbers::pi / 180.0;
+    const double difference = std::remainder(ahead->getBearing() - expected, 2.0 * std::numbers::pi);
+    EXPECT_NEAR(difference, 0.0, 2.0 * std::numbers::pi / 180.0);
+}
+
+TEST(TerrainTileWarming, PredictorExpectsNothingOfAStillCamera) {
+    CameraPredictor predictor;
+    Frames frames;
+    for (int i = 0; i < 30; ++i) {
+        EXPECT_FALSE(frames.step(predictor, 1.0));
+        EXPECT_FALSE(predictor.jumped());
+    }
+}
+
+TEST(TerrainTileWarming, PredictorForgetsAMotionThatJumps) {
+    CameraPredictor predictor;
+    Frames frames;
+    const double perFrame = 0.0006 / 60.0;
+    for (int i = 0; i < 60; ++i) frames.step(predictor, 1.0, perFrame);
+
+    // Further in one frame than the view is tall
+    EXPECT_FALSE(frames.step(predictor, 1.0, 0.5));
+    EXPECT_TRUE(predictor.jumped());
+    // What it was doing before the jump is not carried on from where it landed
+    EXPECT_FALSE(frames.step(predictor, 1.0));
+    EXPECT_FALSE(predictor.jumped());
+}
+
+TEST(TerrainTileWarming, PredictorForgetsAMotionAfterAPause) {
+    CameraPredictor predictor;
+    Frames frames;
+    const double perFrame = 0.0006 / 60.0;
+    for (int i = 0; i < 60; ++i) frames.step(predictor, 1.0, perFrame);
+    EXPECT_FALSE(frames.step(predictor, 1.0, perFrame, 0, /*frame*/ 0.8));
+    EXPECT_FALSE(frames.step(predictor, 1.0));
+}
+
+TEST(TerrainTileWarming, PredictorLooksNoFurtherThanOneView) {
+    CameraPredictor predictor;
+    Frames frames;
+    // 600 screen points a second, looked ahead ten seconds: 6000 points, the view is 800 tall
+    const double perFrame = 0.0036 / 60.0;
+    std::optional<TransformState> ahead;
+    for (int i = 0; i < 60; ++i) ahead = frames.step(predictor, 10.0, perFrame);
+    ASSERT_TRUE(ahead);
+    const double worldSize = 512.0 * std::pow(2.0, frames.zoom);
+    const double points = (ahead->getLatLng().latitude() - frames.latitude) / 360.0 * worldSize /
+                          std::cos(frames.latitude * std::numbers::pi / 180.0);
+    EXPECT_NEAR(points, 800.0, 8.0);
+}
+
+TEST(TerrainTileWarming, OffUnlessTheMapAsksForIt) {
+    WarmingTest test;
+    EXPECT_FALSE(test.map.getTerrainFetchAhead());
+    test.loadStart();
+    test.fileSource->latency = 0.1;
+    test.pan(1.5);
+    EXPECT_EQ(0u, test.fileSource->aheadAsked);
+    EXPECT_GT(test.fileSource->viewStarted, 0u);
+}
+
+TEST(TerrainTileWarming, FetchesWhatAPanIsHeadingForOnce) {
+    WarmingTest test;
+    test.map.setTerrainFetchAhead(true);
+    EXPECT_TRUE(test.map.getTerrainFetchAhead());
+    test.loadStart();
+    test.fileSource->latency = 0.1;
+    test.pan(3.0);
+    test.runFor(0.5);
+
+    EXPECT_GT(test.fileSource->aheadStarted, 0u);
+    EXPECT_LE(test.fileSource->aheadPeak, tileWarmingOptions().maxInFlight);
+    size_t used = 0;
+    for (const auto& [url, stats] : test.fileSource->tiles) {
+        if (!stats.aheadFetched) continue;
+        if (stats.aheadUsed) ++used;
+        // What was fetched ahead is read from the cache, not fetched again by the view
+        EXPECT_FALSE(stats.viewFetched) << url;
+    }
+    EXPECT_GT(used, 0u);
+    EXPECT_GT(tileWarmingStats().aheadUsed, 0u);
+}
+
+TEST(TerrainTileWarming, NoneWithoutACacheToFetchInto) {
+    WarmingTest test;
+    test.fileSource->cacheOnlyRequests = false;
+    test.map.setTerrainFetchAhead(true);
+    test.loadStart();
+    test.fileSource->latency = 0.1;
+    test.pan(1.5);
+    EXPECT_EQ(0u, test.fileSource->aheadAsked);
+}
+
+// The request slots are shared by every source: while the view's own tiles wait for most of
+// them, whichever source they belong to, a request ahead would only queue behind them.
+TEST(TerrainTileWarming, NoneWhileTheViewOfAnySourceFillsTheSlots) {
+    {
+        WarmingTest test(vectorStyle);
+        test.fileSource->slots = 200;
+        test.fileSource->stalled = "/lines";
+        test.map.setTerrainFetchAhead(true);
+        test.loadStart();
+        ASSERT_GE(test.fileSource->stalledOnWire(), 16u);
+        test.fileSource->latency = 0.1;
+        test.pan(1.5);
+        EXPECT_GE(test.fileSource->stalledOnWire(), 16u);
+        EXPECT_EQ(0u, test.fileSource->aheadAsked);
+    }
+    {
+        // The same once the vector tiles have come
+        WarmingTest test(vectorStyle);
+        test.fileSource->slots = 200;
+        test.fileSource->empty = "/lines";
+        test.map.setTerrainFetchAhead(true);
+        test.loadStart();
+        test.fileSource->latency = 0.1;
+        test.pan(1.5);
+        EXPECT_GT(test.fileSource->aheadAsked, 0u);
+    }
+}
+
+TEST(TerrainTileWarming, LetsGoWhenTheCameraJumpsOrItIsSwitchedOff) {
+    WarmingTest test;
+    test.map.setTerrainFetchAhead(true);
+    test.loadStart();
+    // Requests ahead that stay on the wire for the length of the test
+    test.fileSource->aheadLatency = 60.0;
+    test.pan(1.0);
+    ASSERT_GT(test.fileSource->aheadAlive(), 0u);
+
+    test.jumpTo(Camera{.north = 50000.0});
+    test.runFor(0.3);
+    EXPECT_EQ(0u, test.fileSource->aheadAlive());
+    EXPECT_GT(test.fileSource->aheadCanceledOnWire, 0u);
+
+    test.loadStart();
+    test.pan(1.0);
+    ASSERT_GT(test.fileSource->aheadAlive(), 0u);
+    test.map.setTerrainFetchAhead(false);
+    test.runFor(0.3);
+    EXPECT_EQ(0u, test.fileSource->aheadAlive());
+}
+
+// A tile that comes into view while its request ahead is on the wire waits for that request
+// rather than ask again, but not for ever.
+TEST(TerrainTileWarming, ViewTileWaitsForItsRequestAheadThenAsksForItself) {
+    // Tiles asked for ahead that the view has come to, and those of them the view then asked
+    // the network for itself
+    const auto count = [](const LinkFileSource& source) {
+        std::pair<size_t, size_t> inViewAndAskedAgain{0, 0};
+        for (const auto& url : source.aheadURLs) {
+            const auto it = source.tiles.find(url);
+            if (it == source.tiles.end() || it->second.firstAsked < 0) continue;
+            ++inViewAndAskedAgain.first;
+            if (it->second.wanted) ++inViewAndAskedAgain.second;
+        }
+        return inViewAndAskedAgain;
+    };
+    {
+        WarmingTest test;
+        tileWarmingOptions().handOverSeconds = 30.0;
+        test.map.setTerrainFetchAhead(true);
+        test.loadStart();
+        // Requests ahead that stay on the wire for the length of the test
+        test.fileSource->aheadLatency = 60.0;
+        test.pan(3.0);
+        const auto [inView, askedAgain] = count(*test.fileSource);
+        EXPECT_GT(inView, 0u);
+        EXPECT_EQ(0u, askedAgain);
+        EXPECT_EQ(0u, tileWarmingStats().aheadWaitedOut);
+    }
+    {
+        WarmingTest test;
+        tileWarmingOptions().handOverSeconds = 0.3;
+        test.map.setTerrainFetchAhead(true);
+        test.loadStart();
+        test.fileSource->aheadLatency = 60.0;
+        test.pan(3.0);
+        test.runFor(0.5);
+        const auto [inView, askedAgain] = count(*test.fileSource);
+        EXPECT_GT(inView, 0u);
+        EXPECT_GT(askedAgain, 0u);
+        EXPECT_GT(tileWarmingStats().aheadWaitedOut, 0u);
+        EXPECT_GT(test.fileSource->aheadCanceledOnWire, 0u);
+    }
 }

@@ -216,7 +216,7 @@ private:
     RendererObserver* observer;
 
     ZoomHistory zoomHistory;
-    // Proof of concept, see TileWarmingOptions
+    // Map::setTerrainFetchAhead, see TileWarmingOptions
     CameraPredictor cameraPredictor;
     std::shared_ptr<TileWarmingShared> tileWarmingShared = std::make_shared<TileWarmingShared>();
     TransformState transformState;

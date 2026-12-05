@@ -19,10 +19,9 @@ namespace {
 TileWarmingOptions optionsFromEnvironment() {
     TileWarmingOptions options;
     const char* value = std::getenv("MLN_TILE_WARMING");
-    if (!value || !*value || std::string(value) == "off" || std::string(value) == "0") {
+    if (!value || !*value) {
         return options;
     }
-    options.enabled = true;
     std::stringstream list(value);
     std::string item;
     while (std::getline(list, item, ',')) {
@@ -81,7 +80,7 @@ TileWarmingStats& tileWarmingStats() {
     return stats;
 }
 
-void logTileWarmingStats(const TileWarmingShared& shared) {
+void logTileWarmingStats(const TileWarmingShared& shared, const bool fetchingAhead) {
     const char* path = statsLogPath();
     if (!path) return;
     static std::chrono::steady_clock::time_point written;
@@ -97,7 +96,7 @@ void logTileWarmingStats(const TileWarmingShared& shared) {
                  "nearOther=%.3f made=%zu answered=%zu letGo=%zu waitedOut=%zu used=%zu inFlight=%zu "
                  "viewPending=%zu roundTrip=%.3f\n",
                  wallClock,
-                 tileWarmingOptions().enabled ? 1 : 0,
+                 fetchingAhead ? 1 : 0,
                  stats.missingTileSeconds[0],
                  stats.missingTileSeconds[1],
                  stats.missingTileSeconds[2],

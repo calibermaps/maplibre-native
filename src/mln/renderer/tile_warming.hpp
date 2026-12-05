@@ -12,15 +12,14 @@
 
 namespace mln {
 
-/// Proof of concept: fetching, ahead of the view, the tiles the camera's own motion is about to
-/// bring into it. A tile fetched ahead is not decoded or held: its response goes to the file
-/// source's cache, and the view's tile reads it from there when the camera arrives.
+/// Fetching, ahead of the view, the tiles the camera's own motion is about to bring into it
+/// (Map::setTerrainFetchAhead). A tile fetched ahead is not decoded or held: its response goes
+/// to the file source's cache, and the view's tile reads it from there when the camera arrives.
 ///
-/// Read once from the MLN_TILE_WARMING environment variable, a comma-separated list such as
-/// "lookahead=1.0,inflight=4,maxpitch=75,handover=2,vector=0"; unset or "off" leaves it disabled.
-/// A test sets the fields directly.
+/// How it is done, for measurements. The defaults can be changed for a run with the
+/// MLN_TILE_WARMING environment variable, read once: a comma-separated list such as
+/// "lookahead=1.0,inflight=4,maxpitch=75,handover=2,vector=0". A test sets the fields directly.
 struct TileWarmingOptions {
-    bool enabled = false;
     /// How far ahead of the camera, in seconds of its present motion, tiles are asked for.
     double lookAheadSeconds = 0.0;
     /// The most requests ahead of the view on their way at once, over every source. Fewer are
@@ -74,7 +73,7 @@ struct TileWarmingShared {
 
 /// For measurements in an app: with the MLN_TILE_WARMING_LOG environment variable set to a file
 /// path, TileWarmingStats are kept and a line of them is added to that file once a second.
-void logTileWarmingStats(const TileWarmingShared&);
+void logTileWarmingStats(const TileWarmingShared&, bool fetchingAhead);
 
 /// One frame's worth of TileWarmingOptions for the sources.
 struct TileWarmingFrame {

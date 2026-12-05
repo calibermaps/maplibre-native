@@ -353,11 +353,12 @@ std::unique_ptr<RenderTree> RenderOrchestrator::createRenderTree(
                                                  : 0;
     tileParameters.coverTileLimitOrigin = RenderTerrain::meshTileCapOrigin(updateParameters->transformState);
 
-    // Proof of concept: where the camera is heading, for the tiles the sources ask for ahead of
-    // the view. Outlives the source update loop below.
+    // Map::setTerrainFetchAhead: where the camera is heading, for the tiles the sources ask for
+    // ahead of the view. Outlives the source update loop below.
     TileWarmingFrame warmingFrame;
     const TileWarmingOptions& warmingOptions = tileWarmingOptions();
-    if (warmingOptions.enabled && terrainEnabled && isMapModeContinuous) {
+    const bool warmingOn = updateParameters->terrainFetchAhead && terrainEnabled && isMapModeContinuous;
+    if (warmingOn) {
         warmingFrame.now = updateParameters->timePoint;
         warmingFrame.shared = tileWarmingShared;
         const double lookAhead = warmingOptions.lookAheadSeconds > 0
@@ -377,7 +378,7 @@ std::unique_ptr<RenderTree> RenderOrchestrator::createRenderTree(
         }
         tileParameters.warming = &warmingFrame;
     }
-    if (terrainEnabled) logTileWarmingStats(*tileWarmingShared);
+    if (terrainEnabled) logTileWarmingStats(*tileWarmingShared, warmingOn);
 
     // The ground under the camera's eye has to be known to keep the eye above it
     // (Renderer::Impl::render), and its DEM tile lies outside the view's cover as often as not.

@@ -256,6 +256,16 @@ MLN_EXPORT IB_DESIGNABLE @interface MLNMapView : NSView<MLNStylable>
 @property (nonatomic, assign) MLNTerrainLoadMode terrainLoadMode;
 
 /**
+ Whether the map, while it moves over 3D terrain, fetches the raster and elevation tiles its
+ motion is about to bring into view before they are in view.
+
+ A tile fetched ahead is not decoded or held in memory: its response waits in the ambient cache,
+ and such requests are made only while there is room for them beside the view's own. The default
+ is `NO`. Has no effect when terrain is not enabled.
+ */
+@property (nonatomic, assign) BOOL terrainFetchesTilesAhead;
+
+/**
  Whether the edges of 3D terrain tiles are skirted.
 
  Skirts hide the gaps between terrain tiles of different zoom levels, but show as vertical

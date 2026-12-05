@@ -92,7 +92,8 @@ public:
 private:
     void addRenderTile(const UnwrappedTileID& tileID, Tile& tile);
 
-    // Proof of concept, see TileWarmingOptions: requests for the tiles the camera is heading for.
+    // Map::setTerrainFetchAhead, see TileWarmingOptions: requests for the tiles the camera is
+    // heading for.
     // Nothing is decoded or held; the response goes to the file source's cache.
     struct Warming {
         std::unique_ptr<AsyncRequest> request;

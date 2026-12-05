@@ -91,8 +91,8 @@ public:
     bool leaveOutEmptyTiles = false;
     /// With terrain on: util::TileCoverParameters::minZoomReach for the source's covers.
     std::optional<uint8_t> coverMinZoomReach = std::nullopt;
-    /// Proof of concept: where the camera is heading, for the tiles a source asks for ahead of the
-    /// view (TilePyramid::updateWarming). Null = off.
+    /// Map::setTerrainFetchAhead: where the camera is heading, for the tiles a source asks for
+    /// ahead of the view (TilePyramid::updateWarming). Null = off.
     const TileWarmingFrame* warming = nullptr;
 };
 
