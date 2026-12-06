@@ -1,9 +1,11 @@
 #include <mln/test/util.hpp>
 #include <mln/test/map_adapter.hpp>
 
+#include <mln/gfx/backend_scope.hpp>
 #include <mln/gfx/headless_frontend.hpp>
 #include <mln/map/bound_options.hpp>
 #include <mln/map/camera.hpp>
+#include <mln/map/map_observer.hpp>
 #include <mln/map/map_options.hpp>
 #include <mln/map/mode.hpp>
 #include <mln/map/transform_state.hpp>
@@ -26,13 +28,17 @@
 #include <cstdio>
 #include <cstdlib>
 #include <deque>
+#include <fstream>
 #include <functional>
 #include <limits>
 #include <map>
 #include <numbers>
 #include <numeric>
+#include <optional>
+#include <iterator>
 #include <set>
 #include <sstream>
+#include <unistd.h>
 #include <string>
 #include <thread>
 #include <vector>
@@ -99,6 +105,14 @@ public:
     bool cacheOnlyRequests = true;
     std::string demTile = flatTile(1, 173, 176);
     std::string imageTile = flatTile(120, 140, 90);
+    /// With a directory, tiles are the files <directory>/<path of the URL>; a missing file is an empty tile
+    std::string tileDirectory;
+    /// Bytes per second of one request on the wire, on top of `latency`; 0 = no limit
+    double bytesPerSecond = 0;
+    size_t viewBytes = 0;
+    size_t aheadBytes = 0;
+    /// Requests answered as an empty tile because the directory has no such file
+    size_t missingFiles = 0;
 
     std::map<std::string, TileStats> tiles;
     size_t viewStarted = 0;
@@ -181,7 +195,11 @@ public:
             if (!live.erase(pending.id)) continue;
             Response response;
             if (cache.contains(pending.resource.url)) {
-                response.data = std::make_shared<std::string>(payload(pending.resource.url));
+                if (const std::string* data = payload(pending.resource.url)) {
+                    response.data = std::make_shared<std::string>(*data);
+                } else {
+                    response.noContent = true;
+                }
                 response.expires = util::now() + std::chrono::hours(1);
                 if (!pending.ahead) {
                     auto& stats = tiles[pending.resource.url];
@@ -223,10 +241,13 @@ public:
                 }
             }
             Response response;
-            if (has(pending.resource.url, empty)) {
-                response.noContent = true;
+            const std::string* data = has(pending.resource.url, empty) ? nullptr : payload(pending.resource.url);
+            if (data) {
+                response.data = std::make_shared<std::string>(*data);
+                (pending.ahead ? aheadBytes : viewBytes) += data->size();
             } else {
-                response.data = std::make_shared<std::string>(payload(pending.resource.url));
+                response.noContent = true;
+                if (!tileDirectory.empty() && !has(pending.resource.url, empty)) ++missingFiles;
             }
             response.expires = util::now() + std::chrono::hours(1);
             pending.callback(response);
@@ -237,9 +258,12 @@ public:
                 Pending pending = std::move(queue.front());
                 queue.pop_front();
                 if (!live.contains(pending.id)) continue;
+                const std::string* data = payload(pending.resource.url);
+                const double transfer = bytesPerSecond > 0 && data ? static_cast<double>(data->size()) / bytesPerSecond
+                                                                   : 0.0;
                 pending.finish = has(pending.resource.url, stalled)
                                      ? std::numeric_limits<double>::infinity()
-                                     : now + (pending.ahead && aheadLatency >= 0 ? aheadLatency : latency);
+                                     : now + (pending.ahead && aheadLatency >= 0 ? aheadLatency : latency) + transfer;
                 (pending.ahead ? aheadStarted : viewStarted)++;
                 onWire.push_back(std::move(pending));
             }
@@ -263,6 +287,7 @@ public:
     void resetCounts() {
         tiles.clear();
         viewStarted = aheadStarted = aheadCanceledOnWire = aheadCanceledWaiting = viewCanceledOnWire = 0;
+        viewBytes = aheadBytes = missingFiles = 0;
         aheadAsked = 0;
         aheadURLs.clear();
         aheadPeak = liveAhead.size();
@@ -293,9 +318,20 @@ private:
         return !part.empty() && url.find(part) != std::string::npos;
     }
 
-    const std::string& payload(const std::string& url) const {
-        return url.find("/dem/") != std::string::npos ? demTile : imageTile;
+    // The bytes of a tile, or null for a tile that does not exist
+    const std::string* payload(const std::string& url) {
+        if (tileDirectory.empty()) return url.find("/dem/") != std::string::npos ? &demTile : &imageTile;
+        const auto found = files.find(url);
+        if (found != files.end()) return found->second ? &*found->second : nullptr;
+        const auto path = url.find('/', url.find("//") + 2);
+        std::ifstream in(tileDirectory + url.substr(path), std::ios::binary);
+        std::optional<std::string> content;
+        if (in) content = std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+        const auto& stored = files.emplace(url, std::move(content)).first->second;
+        return stored ? &*stored : nullptr;
     }
+
+    std::map<std::string, std::optional<std::string>> files;
 
     uint64_t lastID = 0;
     std::set<uint64_t> live;
@@ -331,6 +367,51 @@ const char* benchStyle = R"STYLE({
   "terrain": {"source": "dem", "exaggeration": 1.0},
   "layers": [{"id": "image", "type": "raster", "source": "image"}]
 })STYLE";
+
+// Terrarium elevation and image tiles from a directory (WARM_BENCH "tiles=<directory>", made by
+// scripts/terrain-fetch-ahead-bench/prepare_tiles.py)
+const char* realTilesStyle = R"STYLE({
+  "version": 8,
+  "sources": {
+    "dem": {
+      "type": "raster-dem",
+      "tiles": ["http://example.com/dem/{z}/{x}/{y}.png"],
+      "encoding": "terrarium",
+      "maxzoom": 15,
+      "tileSize": 256
+    },
+    "image": {
+      "type": "raster",
+      "tiles": ["http://example.com/image/{z}/{x}/{y}.png"],
+      "maxzoom": 15,
+      "tileSize": 256
+    }
+  },
+  "terrain": {"source": "dem", "exaggeration": 1.0},
+  "layers": [{"id": "image", "type": "raster", "source": "image"}]
+})STYLE";
+
+// How long each frame took the renderer, from the observer's two frame callbacks
+class FrameTimer : public MapObserver {
+public:
+    void onWillStartRenderingFrame() override { began = monotonicSeconds(); }
+    void onDidFinishRenderingFrame(const RenderFrameStatus&) override {
+        if (recording) millis.push_back((monotonicSeconds() - began) * 1000.0);
+    }
+    bool recording = false;
+    std::vector<double> millis;
+
+private:
+    double began = 0;
+};
+
+// Resident memory of this process now; 0 where /proc is missing
+size_t residentBytes() {
+    std::ifstream in("/proc/self/statm");
+    size_t size = 0, resident = 0;
+    if (!(in >> size >> resident)) return 0;
+    return resident * static_cast<size_t>(sysconf(_SC_PAGESIZE));
+}
 
 struct Camera {
     double north = 0; // metres from the start
@@ -487,10 +568,12 @@ public:
     void pan(double seconds, const std::function<void(double)>& during = {}) {
         const double speed = 150.0 * metresPerPoint(testStart.latitude(), 15.6);
         const double began = monotonicSeconds();
-        for (double t = 0; t < seconds; t = monotonicSeconds() - began) {
+        double t = 0;
+        while (t < seconds) {
             jumpTo(Camera{.north = travelled + speed * t});
             turnLoop();
             if (during) during(t);
+            t = monotonicSeconds() - began;
         }
         travelled += speed * seconds;
     }
@@ -553,6 +636,11 @@ std::map<std::string, std::string> parseSpec(const char* spec) {
 
 // Not a test of behaviour: a measurement, run by hand with WARM_BENCH set, e.g.
 // WARM_BENCH="journey=pan;pitch=60;latency=0.5;warming=1;lookahead=1;inflight=4;handover=2"
+// The tiles are flat unless "tiles=<directory>" names real ones (prepare_tiles.py), which also
+// takes "rate=<bytes per second of one request>", "size=<width>x<height>", "start=<lat>,<lon>",
+// "zoom=<zoom of the view>" and "seconds=<length of the move>".
+// "frames=<directory>" saves a picture every "frameEvery" seconds (default 0.1) of the move.
+// scripts/terrain-fetch-ahead-bench/run_bench.py runs it in pairs.
 TEST(TerrainTileWarming, Bench) {
     const char* specText = std::getenv("WARM_BENCH");
     if (!specText) GTEST_SKIP() << "set WARM_BENCH to run";
@@ -566,7 +654,22 @@ TEST(TerrainTileWarming, Bench) {
     const double latency = number("latency", 0.5);
     const double pointsPerSecond = number("speed", 150);
     const double turnRate = number("turn", 20);
-    const LatLng start{38.15224, -120.83795};
+    const std::string tileDirectory = spec.contains("tiles") ? spec.at("tiles") : "";
+    const std::string framesDirectory = spec.contains("frames") ? spec.at("frames") : "";
+    const double frameEvery = number("frameEvery", 0.1);
+    const double baseZoom = number("zoom", 15.6);
+    LatLng start{38.15224, -120.83795};
+    if (spec.contains("start")) {
+        double latitude = 0, longitude = 0;
+        if (std::sscanf(spec.at("start").c_str(), "%lf,%lf", &latitude, &longitude) == 2) {
+            start = LatLng{latitude, longitude};
+        }
+    }
+    Size size{393, 852};
+    if (spec.contains("size")) {
+        unsigned width = 0, height = 0;
+        if (std::sscanf(spec.at("size").c_str(), "%ux%u", &width, &height) == 2) size = Size{width, height};
+    }
 
     const bool fetchAhead = number("warming", 0) != 0;
     TileWarmingOptions& options = tileWarmingOptions();
@@ -578,28 +681,41 @@ TEST(TerrainTileWarming, Bench) {
 
     util::RunLoop loop;
     auto fileSource = std::make_shared<LinkFileSource>();
-    HeadlessFrontend frontend(Size{393, 852}, 1);
-    MapAdapter map(frontend,
-                   MapObserver::nullObserver(),
-                   fileSource,
-                   MapOptions().withMapMode(MapMode::Continuous).withSize(frontend.getSize()));
-    map.setTerrainLoadMode(TerrainLoadMode::Balanced);
+    fileSource->tileDirectory = tileDirectory;
+    fileSource->bytesPerSecond = number("rate", 0);
+    HeadlessFrontend frontend(size, 1);
+    FrameTimer frameTimer;
+    MapAdapter map(
+        frontend, frameTimer, fileSource, MapOptions().withMapMode(MapMode::Continuous).withSize(frontend.getSize()));
+    const std::string loadMode = spec.contains("mode") ? spec.at("mode") : "balanced";
+    map.setTerrainLoadMode(loadMode == "quality"       ? TerrainLoadMode::Quality
+                           : loadMode == "performance" ? TerrainLoadMode::Performance
+                                                       : TerrainLoadMode::Balanced);
+    // The camera's center stays on the ground it looks at, as it does in an app; at sea level it would be inside the
+    // mountains
+    map.setCenterClampedToGround(true);
     map.setTerrainFetchAhead(fetchAhead);
-    map.getStyle().loadJSON(spec.contains("vector") ? vectorStyle : benchStyle);
+    map.getStyle().loadJSON(spec.contains("vector") ? vectorStyle
+                            : tileDirectory.empty() ? benchStyle
+                                                    : realTilesStyle);
     map.setBounds(BoundOptions().withMaxPitch(85.0));
     if (spec.contains("vector")) fileSource->empty = "/lines";
 
-    const Journey journey = journeyNamed(
-        journeyName, pointsPerSecond * metresPerPoint(start.latitude(), 15.6), turnRate);
+    Journey journey = journeyNamed(journeyName, pointsPerSecond * metresPerPoint(start.latitude(), baseZoom), turnRate);
+    journey.seconds = number("seconds", journey.seconds);
     const auto jumpTo = [&](const Camera& camera) {
         const double latitude = start.latitude() + camera.north / 111320.0;
         const double longitude = start.longitude() +
                                  camera.east / (111320.0 * std::cos(start.latitude() * std::numbers::pi / 180.0));
         map.jumpTo(CameraOptions()
                        .withCenter(LatLng{latitude, longitude})
-                       .withZoom(camera.zoom)
+                       .withZoom(camera.zoom + baseZoom - 15.6)
                        .withBearing(camera.bearing)
                        .withPitch(pitch));
+    };
+    const auto stillImage = [&] {
+        gfx::BackendScope guard{*frontend.getBackend()};
+        return encodePNG(frontend.readStillImage());
     };
     size_t turns = 0;
     const auto turnLoop = [&] {
@@ -633,15 +749,55 @@ TEST(TerrainTileWarming, Bench) {
     TileWarmingStats& engine = tileWarmingStats();
     engine = TileWarmingStats{.enabled = true};
 
+    const size_t residentBefore = residentBytes();
+    size_t residentPeak = residentBefore;
+    double nextSample = 0, nextFrame = 0;
+    size_t picture = 0;
+    frameTimer.millis.clear();
+    frameTimer.recording = framesDirectory.empty(); // the readback of a picture would be counted as frame time
     const double began = monotonicSeconds();
-    for (double t = 0; t < journey.seconds; t = monotonicSeconds() - began) {
+    double t = 0;
+    while (t < journey.seconds) {
         jumpTo(journey.at(t));
         turnLoop();
+        if (t >= nextSample) {
+            residentPeak = std::max(residentPeak, residentBytes());
+            nextSample = t + 0.1;
+        }
+        if (!framesDirectory.empty() && t >= nextFrame) {
+            char name[64];
+            std::snprintf(name, sizeof name, "/frame-%04zu-t%05.2f.png", picture++, t);
+            std::ofstream(framesDirectory + name, std::ios::binary) << stillImage();
+            nextFrame = t + frameEvery;
+        }
+        t = monotonicSeconds() - began;
     }
+    const size_t journeyFrames = frameTimer.millis.size();
     const size_t journeyTurns = turns;
+    // What was missing while the camera moved, before the tiles it left behind arrived
+    const double motionMissImage = engine.missingTileSeconds[0];
+    const double motionMissDem = engine.missingTileSeconds[1];
     jumpTo(journey.at(journey.seconds));
     settle(0.5, 30.0);
     const double ended = monotonicSeconds();
+    if (!framesDirectory.empty()) std::ofstream(framesDirectory + "/settled.png", std::ios::binary) << stillImage();
+    const size_t residentAfter = residentBytes();
+    residentPeak = std::max(residentPeak, residentAfter);
+    frameTimer.recording = false;
+    // Over the whole run, the move and the settling after it: work that a slow link puts off to
+    // after the move counts too
+    const double renderSeconds = std::accumulate(frameTimer.millis.begin(), frameTimer.millis.end(), 0.0) / 1000.0;
+    frameTimer.millis.resize(journeyFrames);
+    std::sort(frameTimer.millis.begin(), frameTimer.millis.end());
+    const auto frameAt = [&](double fraction) {
+        return frameTimer.millis.empty()
+                   ? 0.0
+                   : frameTimer.millis[static_cast<size_t>(fraction * (frameTimer.millis.size() - 1))];
+    };
+    const double frameMean = frameTimer.millis.empty()
+                                 ? 0.0
+                                 : std::accumulate(frameTimer.millis.begin(), frameTimer.millis.end(), 0.0) /
+                                       static_cast<double>(frameTimer.millis.size());
 
     size_t viewTiles = 0, instant = 0, abandoned = 0, aheadFetched = 0, aheadUsed = 0, bothFetched = 0;
     double tileSeconds = 0, finestSeconds = 0;
@@ -666,7 +822,7 @@ TEST(TerrainTileWarming, Bench) {
             waited = (stats.gaveUp >= 0 ? stats.gaveUp : ended) - stats.firstAsked;
         }
         tileSeconds += waited;
-        if (url.find("/17-") != std::string::npos) finestSeconds += waited;
+        if (url.find("/17-") != std::string::npos || url.find("/15/") != std::string::npos) finestSeconds += waited;
     }
     std::sort(waits.begin(), waits.end());
     const double mean = waits.empty() ? 0 : std::accumulate(waits.begin(), waits.end(), 0.0) / waits.size();
@@ -678,7 +834,9 @@ TEST(TerrainTileWarming, Bench) {
         "instant=%zu tileSeconds=%.1f finestSeconds=%.1f meanWait=%.2f "
         "p90Wait=%.2f abandoned=%zu | viewRequests=%zu aheadRequests=%zu aheadFetched=%zu aheadUsed=%zu "
         "fetchedTwice=%zu aheadCanceledOnWire=%zu aheadCanceledWaiting=%zu viewCanceledOnWire=%zu | "
-        "loopTurnsPerSecond=%.0f\n",
+        "loopTurnsPerSecond=%.0f | frames=%zu frameMeanMs=%.2f frameP50Ms=%.2f frameP95Ms=%.2f frameMaxMs=%.2f | "
+        "motionMissImage=%.1f motionMissDem=%.1f | emptyTiles=%zu viewMB=%.2f aheadMB=%.2f | residentStartMB=%.1f "
+        "residentPeakMB=%.1f residentEndMB=%.1f | renderSeconds=%.2f\n",
         journeyName.c_str(),
         pitch,
         latency,
@@ -708,7 +866,21 @@ TEST(TerrainTileWarming, Bench) {
         fileSource->aheadCanceledOnWire,
         fileSource->aheadCanceledWaiting,
         fileSource->viewCanceledOnWire,
-        journeyTurns / journey.seconds);
+        journeyTurns / journey.seconds,
+        frameTimer.millis.size(),
+        frameMean,
+        frameAt(0.5),
+        frameAt(0.95),
+        frameAt(1.0),
+        motionMissImage,
+        motionMissDem,
+        fileSource->missingFiles,
+        static_cast<double>(fileSource->viewBytes) / 1e6,
+        static_cast<double>(fileSource->aheadBytes) / 1e6,
+        static_cast<double>(residentBefore) / 1e6,
+        static_cast<double>(residentPeak) / 1e6,
+        static_cast<double>(residentAfter) / 1e6,
+        renderSeconds);
     std::fflush(stdout);
 }
 
