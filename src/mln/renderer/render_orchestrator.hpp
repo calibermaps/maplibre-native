@@ -16,6 +16,7 @@
 #include <mln/renderer/image_manager_observer.hpp>
 #include <mln/text/placement.hpp>
 #include <mln/renderer/render_tree.hpp>
+#include <mln/renderer/tile_warming.hpp>
 
 #include <map>
 #include <memory>
@@ -218,6 +219,9 @@ private:
     ZoomHistory zoomHistory;
     /// The zoom changed on the last frame, so a drape has zoom-dependent layers to bake again.
     bool drapeZoomPending = false;
+    // Map::setTerrainFetchAhead, see TileWarmingOptions
+    CameraPredictor cameraPredictor;
+    std::shared_ptr<TileWarmingShared> tileWarmingShared = std::make_shared<TileWarmingShared>();
     TransformState transformState;
 
     std::shared_ptr<GlyphManager> glyphManager;
