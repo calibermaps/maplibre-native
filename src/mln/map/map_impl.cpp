@@ -430,15 +430,120 @@ void Map::Impl::keepEyeAboveGround() {
 void Map::Impl::anchorAfterHold() {
     centerAwaitingTerrainAnchor = false;
     centerAnchorKeepsView = false;
-    anchorCenterOnTerrain();
-    anchorPassesLeft = 16;
     anchorBracketLow = -std::numeric_limits<double>::infinity();
     anchorBracketHigh = std::numeric_limits<double>::infinity();
+    // Onto the ground the line of sight meets in one step, where the map holds the heights along
+    // it. The passes below took a frame each, as the renderer reported the height under every new
+    // center, and the zoom changed with each: the distance haze, the tiles drawn and the drapes
+    // baked from them changed for several frames after the finger lifted.
+    if (const auto ground = groundOnLineOfSight()) {
+        anchorPassesLeft = 0;
+        // In steps within this one update, each taking the meters per pixel at the center it starts
+        // from: in one step a slide of kilometers moved the camera by meters.
+        constexpr double stepMeters = 250.0;
+        bool moved = false;
+        for (int step = 0; step < 64; ++step) {
+            const double current = transform.getState().getCenterAltitude();
+            const double next = std::abs(*ground - current) <= stepMeters
+                                    ? *ground
+                                    : current + std::copysign(stepMeters, *ground - current);
+            if (!setCenterAltitudeKeepingView(next)) {
+                break;
+            }
+            moved = true;
+        }
+        // The zoom limits, the bounds or the camera being close can stop the slide short of the
+        // ground; then the passes below take it from where it stopped.
+        if (std::abs(*ground - transform.getState().getCenterAltitude()) < 1.0) {
+            if (moved) {
+                // The height under the new center is known here; the renderer reports it next
+                // frame. Until then the clamp would compare the eye clearance with the old
+                // center's ground.
+                terrainCenterElevation = *ground;
+                onUpdate();
+            }
+            // The report of the height under the center can differ from the map's by a few meters
+            // (the renderer reads the DEM, the map the drawn mesh): leave the center on the ground
+            // the line of sight meets rather than step the camera onto that height.
+            centerSettledOnLineOfSight = true;
+            return;
+        }
+        if (moved) {
+            onUpdate();
+        }
+    }
+    anchorCenterOnTerrain();
+    anchorPassesLeft = 16;
+}
+
+std::optional<double> Map::Impl::groundOnLineOfSight() const {
+    // The index can outlive a terrain removed during the gesture.
+    if (!terrainElevationIndex || !style->impl->getTerrain()) {
+        return std::nullopt;
+    }
+    const auto eye = transform.getState().getFreeCameraOptions().getLocation();
+    if (!eye) {
+        return std::nullopt;
+    }
+    // How far the line of sight is above the ground where it is at `altitude`: nullopt where no DEM
+    // tile is loaded there, NaN where the center cannot be put there (too close to the camera).
+    const auto clearanceAt = [&](double altitude) -> std::optional<double> {
+        const auto move = centerOnLineOfSight(altitude);
+        if (!move) {
+            return std::numeric_limits<double>::quiet_NaN();
+        }
+        const auto ground = terrainElevationIndex->getElevation(move->first);
+        if (!ground) {
+            return std::nullopt;
+        }
+        return altitude - *ground;
+    };
+    // Down the line of sight from just under the camera, or from above the highest ground, as
+    // pickTerrainSurface marches a pixel's ray; the first crossing is the nearest ground, so a
+    // ridge in front wins over the valley behind it.
+    constexpr int steps = 64;
+    const double top = std::min(eye->altitude - 1.0, terrainElevationIndex->getMaxElevation() + 1.0);
+    if (top <= 0.0) {
+        return std::nullopt;
+    }
+    std::optional<double> above;
+    for (int i = 0; i <= steps; ++i) {
+        const double altitude = top * (1.0 - static_cast<double>(i) / steps);
+        const auto clearance = clearanceAt(altitude);
+        if (!clearance) {
+            return std::nullopt; // ground the map does not hold yet: the passes find it
+        }
+        if (std::isnan(*clearance)) {
+            continue;
+        }
+        if (*clearance > 0.0) {
+            above = altitude;
+            continue;
+        }
+        if (!above) {
+            return std::nullopt; // under the ground from the first height the center can take
+        }
+        double below = altitude;
+        for (int j = 0; j < 12; ++j) {
+            const double mid = 0.5 * (*above + below);
+            const auto midClearance = clearanceAt(mid);
+            if (!midClearance || std::isnan(*midClearance)) {
+                return std::nullopt;
+            }
+            if (*midClearance > 0.0) {
+                above = mid;
+            } else {
+                below = mid;
+            }
+        }
+        return below;
+    }
+    return std::nullopt;
 }
 
 void Map::Impl::noteCameraSet(bool fling) {
     anchorPassesLeft = 0;
-    centerSettledBesideACliff = false;
+    centerSettledOnLineOfSight = false;
     transitionIsFling = fling;
 }
 
@@ -452,22 +557,19 @@ void Map::Impl::anchorCenterOnTerrain() {
     }
 }
 
-bool Map::Impl::setCenterAltitudeKeepingView(double altitudeMeters) {
+std::optional<std::pair<LatLng, double>> Map::Impl::centerOnLineOfSight(double altitudeMeters) const {
     const TransformState& state = transform.getState();
     const double rise = altitudeMeters - state.getCenterAltitude();
-    if (std::abs(rise) < 1.0) {
-        return false;
-    }
     const CameraOptions camera = transform.getCameraOptions(std::nullopt);
     if (!camera.center || !camera.zoom) {
-        return false;
+        return std::nullopt;
     }
     const double pitch = util::deg2rad(camera.pitch.value_or(0.0));
     // Near grazing, the line of sight runs almost along the plane: the centre would slide off
     // towards the horizon, past a pole close to 90 degrees. gl-js stops at the same angle
     // (_distanceToCenterFromAltElevationPitch).
     if (std::cos(pitch) < 0.1) {
-        return false;
+        return std::nullopt;
     }
     const double bearing = util::deg2rad(camera.bearing.value_or(0.0));
     // In pixels at the current zoom, the unit of the camera-to-centre distance along the line
@@ -479,7 +581,7 @@ bool Map::Impl::setCenterAltitudeKeepingView(double altitudeMeters) {
     // camera, rise·tan(pitch) nearer it on the ground.
     const double remaining = distance - risePixels / std::cos(pitch);
     if (remaining < distance * 0.05) {
-        return false; // the ground is (nearly) at the camera: leave it
+        return std::nullopt; // the ground is (nearly) at the camera: leave it
     }
     const double shift = risePixels * std::tan(pitch);
     // Towards the camera, which sits opposite the bearing; y grows southwards.
@@ -487,7 +589,19 @@ bool Map::Impl::setCenterAltitudeKeepingView(double altitudeMeters) {
     const Point<double> center = Projection::project(*camera.center, scale);
     const LatLng anchored = Projection::unproject(
         {center.x - shift * std::sin(bearing), center.y + shift * std::cos(bearing)}, scale);
-    const double zoom = *camera.zoom + std::log2(distance / remaining);
+    return std::make_pair(anchored, *camera.zoom + std::log2(distance / remaining));
+}
+
+bool Map::Impl::setCenterAltitudeKeepingView(double altitudeMeters) {
+    const TransformState& state = transform.getState();
+    if (std::abs(altitudeMeters - state.getCenterAltitude()) < 1.0) {
+        return false;
+    }
+    const auto move = centerOnLineOfSight(altitudeMeters);
+    if (!move) {
+        return false;
+    }
+    const auto& [anchored, zoom] = *move;
     const auto keepingView = CameraOptions().withCenter(anchored).withZoom(zoom).withCenterAltitude(altitudeMeters);
 
     // The zoom limits, the bounds and the constrain mode cut off whatever part of a move they
@@ -566,7 +680,7 @@ void Map::Impl::applyCenterClamp() {
     // height once it has.
     if (transform.inTransition()) {
         centerAwaitingTerrainAnchor = true;
-        centerSettledBesideACliff = false;
+        centerSettledOnLineOfSight = false;
         // A fling towards rising ground can carry the eye under it. As gl-js keeps the camera
         // above the terrain during an animation, lift it; the jump ends the fling at the slope.
         if (transitionIsFling) {
@@ -591,7 +705,7 @@ void Map::Impl::applyCenterClamp() {
         centerAwaitingTerrainAnchor = true;
         centerAnchorKeepsView = true;
         anchorPassesLeft = 0;
-        centerSettledBesideACliff = false;
+        centerSettledOnLineOfSight = false;
         target = std::max(*gestureHeldCenterAltitude, eyeClearCenterAltitude());
     } else {
         if (std::isnan(terrainCenterElevation)) {
@@ -613,7 +727,7 @@ void Map::Impl::applyCenterClamp() {
             anchorAfterHold();
         }
         target = clampedCenterAltitude();
-        if (centerSettledBesideACliff && target == terrainCenterElevation) {
+        if (centerSettledOnLineOfSight && target == terrainCenterElevation) {
             return;
         }
         // Right after an anchor, a center that is off the ground it looks at slides along the line
@@ -633,7 +747,7 @@ void Map::Impl::applyCenterClamp() {
                 // The line of sight meets the ground within a meter of here, at a cliff in the data
                 // the height under the center jumps across: leave the center where it is.
                 anchorPassesLeft = 0;
-                centerSettledBesideACliff = true;
+                centerSettledOnLineOfSight = true;
                 return;
             }
             const double next = bracketed ? (anchorBracketLow + anchorBracketHigh) / 2 : target;
@@ -646,7 +760,7 @@ void Map::Impl::applyCenterClamp() {
             // camera instead is the jump the hold was meant to remove. Leave the center; only the
             // eye clearance moves the camera.
             anchorPassesLeft = 0;
-            centerSettledBesideACliff = true;
+            centerSettledOnLineOfSight = true;
             return;
         }
     }
