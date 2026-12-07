@@ -177,9 +177,10 @@ public:
     /// it is under a meter wide.
     double anchorBracketLow = -std::numeric_limits<double>::infinity();
     double anchorBracketHigh = std::numeric_limits<double>::infinity();
-    /// The passes left the center beside a cliff in the data, off the height under it: the clamp
-    /// leaves it there until the camera next moves, rather than move the camera onto that height.
-    bool centerSettledBesideACliff = false;
+    /// The center is where the line of sight meets the ground, or the passes left it beside a cliff
+    /// in the data, off the height reported under it: the clamp leaves it there until the camera
+    /// next moves, rather than move the camera onto that height.
+    bool centerSettledOnLineOfSight = false;
     /// The running transition is a pan's momentum (an animated Map::moveBy), which the eye
     /// clearance may cut short, rather than a camera move the app asked for, which it leaves
     /// alone.
@@ -191,8 +192,17 @@ public:
     /// Notes that the app sets the camera: a pass budget and a settled center belong to the
     /// camera being replaced, and `fling` marks a pan's momentum.
     void noteCameraSet(bool fling = false);
-    /// Ends a hold: anchors the center keeping the view and starts the passes that follow it.
+    /// Ends a hold: puts the center on the ground the line of sight meets keeping the view, in one
+    /// step where the map holds the heights along it, else by the passes that follow the reports.
     void anchorAfterHold();
+    /// The height at which the line of sight meets the ground the map holds (terrainElevationIndex):
+    /// the nearest crossing. Nullopt where a height along it is not loaded yet, the line of sight
+    /// starts under the ground, or never meets it above sea level.
+    std::optional<double> groundOnLineOfSight() const;
+    /// Where the center goes, and the zoom that keeps the camera in place, slid along the line of
+    /// sight to `altitudeMeters`. Nullopt where the line of sight nearly grazes the plane at that
+    /// altitude or the plane is (nearly) at the camera.
+    std::optional<std::pair<LatLng, double>> centerOnLineOfSight(double altitudeMeters) const;
     /// Applies the clamp for the heights last reported, or leaves it to the end of a running
     /// transition.
     void applyCenterClamp();
