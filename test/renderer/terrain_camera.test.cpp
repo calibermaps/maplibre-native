@@ -1229,6 +1229,71 @@ TEST(TerrainCamera, AGestureEndingWhereTheCenterCannotSlideKeepsTheCamera) {
     EXPECT_NEAR(eye().altitude, eyeAtRelease.altitude, 10.0) << "the camera stays where the gesture left it";
 }
 
+// The end of a gesture puts the center on the ground the line of sight meets. Done in passes, one
+// for each report of the height under the new center, the zoom changed for several frames after the
+// finger lifted, and with it everything drawn by zoom: the distance haze, the tiles drawn and the
+// drapes baked from them. The haze surged for a few frames at the end of every pan. The center goes
+// onto the ground in one step, from the heights the map already holds. Over broken ground, where the
+// passes went back and forth between the bands. Rendered continuously, as on a phone: a still render
+// runs the updates until the camera settles, so the passes would not show.
+TEST(TerrainCamera, AGestureEndingOverBrokenGroundAnchorsTheCenterInOneStep) {
+    util::RunLoop loop;
+    auto fileSource = std::make_shared<StubFileSource>(ResourceOptions::Default(), ClientOptions());
+    fileSource->tileResponse = [](const Resource& resource) {
+        Response res;
+        res.data = std::make_shared<std::string>(makeBandDEMTile(resource.url));
+        return res;
+    };
+    HeadlessFrontend frontend{halfPhone, 1};
+    MapAdapter map(frontend,
+                   MapObserver::nullObserver(),
+                   fileSource,
+                   MapOptions().withMapMode(MapMode::Continuous).withSize(frontend.getSize()));
+    map.setCenterClampedToGround(true);
+    map.getStyle().loadJSON(rampStyle);
+    // Runs the loop, which renders a frame whenever the map has changed, and notes every zoom the
+    // camera takes.
+    std::vector<double> zooms;
+    const auto pump = [&](std::chrono::milliseconds duration) {
+        const auto end = std::chrono::steady_clock::now() + duration;
+        while (std::chrono::steady_clock::now() < end) {
+            loop.runOnce();
+            const double zoom = *map.getCameraOptions().zoom;
+            if (zooms.empty() || std::abs(zoom - zooms.back()) > 1e-6) {
+                zooms.push_back(zoom);
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(8));
+        }
+    };
+    const auto eye = [&] {
+        const auto location = map.getFreeCameraOptions().getLocation();
+        EXPECT_TRUE(location.has_value());
+        return location.value_or(LatLngAltitude{});
+    };
+    map.jumpTo(CameraOptions().withCenter(LatLng{47.40, 11.4041}).withZoom(11.0).withPitch(60.0).withBearing(0.0));
+    pump(std::chrono::milliseconds(2000));
+
+    // Drag the center from the flat ground over the bands: the gesture holds it at sea level, far
+    // under the ground it is over.
+    map.setGestureInProgress(true);
+    map.jumpTo(CameraOptions().withCenter(LatLng{47.255, 11.4041}));
+    pump(std::chrono::milliseconds(2000));
+    const auto eyeAtRelease = eye();
+    zooms = {*map.getCameraOptions().zoom};
+    map.setGestureInProgress(false);
+    pump(std::chrono::milliseconds(3000));
+
+    std::string taken;
+    for (const double zoom : zooms) {
+        taken += " " + std::to_string(zoom);
+    }
+    EXPECT_LE(zooms.size(), 2u) << "zooms from the release on:" << taken;
+    EXPECT_NEAR(eye().altitude, eyeAtRelease.altitude, 10.0) << "the camera stays where the gesture left it";
+    EXPECT_NEAR(eye().location.latitude(), eyeAtRelease.location.latitude(), 1e-4);
+    EXPECT_GE(*map.getCameraOptions().centerAltitude, 1990.0) << "the center ends on the ground";
+    EXPECT_LE(*map.getCameraOptions().centerAltitude, 2610.0) << "the center ends on the ground";
+}
+
 // A fling at a steep pitch towards rising ground carried the eye under the ground: the clamp stands
 // aside while a transition runs. As gl-js keeps the camera above the terrain during an animation,
 // the eye clearance still lifts a fling's camera, which ends the fling at the slope.
