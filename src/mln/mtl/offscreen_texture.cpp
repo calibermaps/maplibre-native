@@ -40,8 +40,10 @@ public:
                 ->setUsage(MTL::TextureUsageShaderRead | MTL::TextureUsageShaderWrite | MTL::TextureUsageRenderTarget);
         }
 
-        // On iOS simulator, the depth target is PixelFormatDepth32Float_Stencil8
-#if !TARGET_OS_SIMULATOR
+        // On iOS simulator, the depth target is PixelFormatDepth32Float_Stencil8, and the stencil lives in it
+#if TARGET_OS_SIMULATOR
+        stencilInDepth = stencil && depthTexture;
+#else
         if (stencil) {
             stencilTexture = context.createTexture2D();
             stencilTexture->setSize(size);
@@ -106,10 +108,17 @@ public:
                 depthTarget->setStoreAction(MTL::StoreActionDontCare);
             }
         }
-        if (stencilTexture) {
-            stencilTexture->create();
+        if (stencilTexture || stencilInDepth) {
+            // Without a stencil attachment the tile clipping masks do nothing, and a parent tile
+            // standing in for children draws over the loaded children in a drape target.
+            const auto& texture = stencilTexture ? stencilTexture : depthTexture;
+            texture->create();
             if (auto* stencilTarget = renderPassDescriptor->stencilAttachment()) {
-                stencilTarget->setTexture(static_cast<Texture2D*>(stencilTexture.get())->getMetalTexture());
+                stencilTarget->setTexture(static_cast<Texture2D*>(texture.get())->getMetalTexture());
+                // Cleared each pass, as the pass's descriptor asks; nothing reads it back.
+                stencilTarget->setLoadAction(MTL::LoadActionClear);
+                stencilTarget->setClearStencil(0);
+                stencilTarget->setStoreAction(MTL::StoreActionDontCare);
             }
         }
     }
@@ -185,6 +194,8 @@ private:
     gfx::Texture2DPtr colorTexture;
     gfx::Texture2DPtr depthTexture;
     gfx::Texture2DPtr stencilTexture;
+    /// The stencil is the depth texture's (a combined depth-stencil format)
+    bool stencilInDepth = false;
     MTLCommandBufferPtr commandBuffer;
     MTLCommandBufferPtr lastCommitted;
     MTLRenderPassDescriptorPtr renderPassDescriptor;
