@@ -385,6 +385,7 @@ std::unique_ptr<RenderTree> RenderOrchestrator::createRenderTree(
     if (warmingOn) {
         warmingFrame.now = updateParameters->timePoint;
         warmingFrame.shared = tileWarmingShared;
+        tileWarmingShared->viewWaiting = false;
         const double lookAhead = warmingOptions.lookAheadSeconds > 0
                                      ? warmingOptions.lookAheadSeconds
                                      : std::clamp(1.5 * tileWarmingShared->roundTripSeconds + 0.3,
@@ -829,6 +830,10 @@ std::unique_ptr<RenderTree> RenderOrchestrator::createRenderTree(
         renderTreeParameters->symbolFadeChange = 1.0f;
         renderTreeParameters->needsRepaint = false;
     }
+
+    // The wait for a request ahead ends by the clock (TileWarmingOptions::handOverSeconds), which
+    // a map with a still camera would not otherwise look at again.
+    if (warmingOn && tileWarmingShared->viewWaiting) renderTreeParameters->needsRepaint = true;
 
     if (!renderTreeParameters->needsRepaint && renderTreeParameters->loaded) {
         MLN_TRACE_ZONE(reduce);

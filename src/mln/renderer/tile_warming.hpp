@@ -71,6 +71,8 @@ struct TileWarmingShared {
     double roundTripSeconds = 0.5;
     /// Tiles of the view that are waiting for their data, over every source
     std::size_t viewPending = 0;
+    /// This frame, a tile of the view waits on a request ahead or is held back
+    bool viewWaiting = false;
 };
 
 /// For measurements in an app: with the MLN_TILE_WARMING_LOG environment variable set to a file

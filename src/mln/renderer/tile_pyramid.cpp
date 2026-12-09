@@ -256,7 +256,7 @@ void TilePyramid::update(const std::vector<Immutable<style::LayerProperties>>& l
         emptyTileIDs.erase(std::unique(emptyTileIDs.begin(), emptyTileIDs.end()), emptyTileIDs.end());
     }
 
-    updateWarming(parameters, sourceImpl, tileSize, zoomRange, tileCoverParameters, idealTiles, warmingTileset);
+    updateWarming(parameters, sourceImpl, tileSize, zoomRange, tileCoverParameters, idealTiles, bounds, warmingTileset);
 
     // Stores a list of all the tiles that we're definitely going to retain.
     // There are two kinds of tiles we need: the ideal tiles determined by the
@@ -547,6 +547,7 @@ void TilePyramid::updateWarming(const TileParameters& parameters,
                                 const Range<uint8_t> zoomRange,
                                 const util::TileCoverParameters& viewCover,
                                 const std::vector<OverscaledTileID>& idealTiles,
+                                const std::optional<LatLngBounds>& bounds,
                                 const Tileset* tileset) {
     const TileWarmingFrame* frame = parameters.warming;
     if (!frame) {
@@ -594,21 +595,19 @@ void TilePyramid::updateWarming(const TileParameters& parameters,
             aheadCover.transformState = *frame->state;
             if (viewCover.tileLodOrigin) aheadCover.tileLodOrigin = frame->origin;
             ahead = util::tileCover(aheadCover, idealZoom, zoomRange, tileZoom);
+            // The terrain's DEM source: as in update, the tile each mesh tile draws from
             if (frame->meshTiles && !frame->meshTiles->empty()) {
-                std::unordered_set<UnwrappedTileID> drawnFrom;
-                for (const auto& meshTile : *frame->meshTiles) {
-                    for (int32_t z = meshTile.canonical.z; z >= 0; --z) {
-                        const UnwrappedTileID ancestor(meshTile.wrap,
-                                                       meshTile.canonical.scaledTo(static_cast<uint8_t>(z)));
-                        if (!drawnFrom.insert(ancestor).second) break;
-                    }
-                }
-                std::erase_if(ahead, [&](const OverscaledTileID& id) { return !drawnFrom.contains(id.toUnwrapped()); });
+                ahead = demTilesOfMesh(*frame->meshTiles, zoomRange, tileZoom, aheadCover.tileLodOrigin);
             }
             if (parameters.coverTileLimit > 0) {
                 util::keepNearestTiles(ahead, parameters.coverTileLimit, frame->origin);
             }
         }
+    }
+
+    if (bounds) {
+        const auto range = util::TileRange::fromLatLngBounds(*bounds, zoomRange.min, zoomRange.max);
+        std::erase_if(ahead, [&](const OverscaledTileID& id) { return !range.contains(id.canonical); });
     }
 
     aheadIDs.clear();
@@ -655,9 +654,11 @@ void TilePyramid::updateWarming(const TileParameters& parameters,
             it = warming.erase(it);
             if (warmingShared->inFlight > 0) --warmingShared->inFlight;
         } else {
+            if (inView) warmingShared->viewWaiting = true;
             ++it;
         }
     }
+    if (!heldBack.empty()) warmingShared->viewWaiting = true;
 
     // A request ahead is made only while there is a free slot for it to start in at once, with
     // some left over: one that had to wait its turn behind the view's own requests would be no
@@ -843,6 +844,11 @@ void TilePyramid::dumpDebugLogs() const {
 }
 
 void TilePyramid::clearAll() {
+    cancelWarming(/*keepViewCount*/ false);
+    warmed.clear();
+    warmedOrder.clear();
+    warmedUsed.clear();
+    warmedInView.clear();
     fadingTiles = false;
     tiles.clear();
     renderedTiles.clear();

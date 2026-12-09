@@ -257,7 +257,8 @@ public:
     /// decoded or held, its response waits in the file source's cache, and such requests are
     /// made only while request slots are free. It costs a little bandwidth: not every tile fetched
     /// ahead is drawn. Default is off. No effect when terrain is not enabled, in a map that is not
-    /// continuous, or with a file source that has no cache.
+    /// continuous, or with a file source that has no cache. Do not use it with an ambient cache size
+    /// of 0, which would have each tile downloaded twice.
     void setTerrainFetchAhead(bool enabled);
     bool getTerrainFetchAhead() const;
 

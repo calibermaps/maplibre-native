@@ -432,19 +432,13 @@ struct Journey {
 
 Journey journeyNamed(const std::string& name, double speed /* metres per second */, double turnRate) {
     if (name == "pan") {
-        return {6.0, [=](double t) {
-                    return Camera{.north = speed * t};
-                }};
+        return {6.0, [=](double t) { return Camera{.north = speed * t}; }};
     }
     if (name == "turn") {
-        return {6.0, [=](double t) {
-                    return Camera{.bearing = turnRate * t};
-                }};
+        return {6.0, [=](double t) { return Camera{.bearing = turnRate * t}; }};
     }
     if (name == "zoom") {
-        return {3.0, [=](double t) {
-                    return Camera{.zoom = 15.0 + 0.4 * t};
-                }};
+        return {3.0, [=](double t) { return Camera{.zoom = 15.0 + 0.4 * t}; }};
     }
     if (name == "wander") {
         // North, then east while turning, a pause, then back the way it came
@@ -1051,6 +1045,51 @@ TEST(TerrainTileWarming, LetsGoWhenTheCameraJumpsOrItIsSwitchedOff) {
     test.map.setTerrainFetchAhead(false);
     test.runFor(0.3);
     EXPECT_EQ(0u, test.fileSource->aheadAlive());
+}
+
+TEST(TerrainTileWarming, AsksForNothingOutsideASourcesBounds) {
+    // Both sources end at the meridian the camera pans along: its east half has no tiles
+    const double edge = testStart.longitude();
+    std::string style = benchStyle;
+    const std::string bounds = R"("tileSize": 256, "bounds": [-121.5, 37.5, )" + std::to_string(edge) + ", 39.0]";
+    for (auto at = style.find(R"("tileSize": 256)"); at != std::string::npos;
+         at = style.find(R"("tileSize": 256)", at + bounds.size())) {
+        style.replace(at, std::string(R"("tileSize": 256)").size(), bounds);
+    }
+    WarmingTest test(style.c_str());
+    test.map.setTerrainFetchAhead(true);
+    test.loadStart();
+    test.fileSource->latency = 0.1;
+    test.pan(3.0);
+
+    ASSERT_FALSE(test.fileSource->aheadURLs.empty());
+    for (const auto& url : test.fileSource->aheadURLs) {
+        int z = 0;
+        int x = 0;
+        int y = 0;
+        // NOLINTNEXTLINE(cert-err34-c)
+        ASSERT_EQ(3, std::sscanf(url.substr(url.rfind('/') + 1).c_str(), "%d-%d-%d", &z, &x, &y)) << url;
+        // The column of tiles the eastern edge of the bounds is in
+        const double edgeColumn = std::floor((edge + 180.0) / 360.0 * static_cast<double>(1u << z));
+        EXPECT_LE(x, edgeColumn) << url << " is east of the source's bounds";
+    }
+}
+
+// With the camera still, nothing else draws a frame: the wait has to end all the same.
+TEST(TerrainTileWarming, GivesUpAWaitWithTheCameraStill) {
+    WarmingTest test;
+    tileWarmingOptions().handOverSeconds = 30.0;
+    test.map.setTerrainFetchAhead(true);
+    test.loadStart();
+    test.fileSource->latency = 0.05;
+    test.fileSource->aheadLatency = 60.0;
+    test.pan(3.0);
+    // Long enough for the view's own tiles to come and for whatever they draw to be over
+    test.runFor(1.5);
+    ASSERT_EQ(0u, tileWarmingStats().aheadWaitedOut);
+    tileWarmingOptions().handOverSeconds = 0.5;
+    test.runFor(1.0);
+    EXPECT_GT(tileWarmingStats().aheadWaitedOut, 0u);
 }
 
 // A tile that comes into view while its request ahead is on the wire waits for that request

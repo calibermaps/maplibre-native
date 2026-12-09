@@ -456,7 +456,8 @@ public final class MapLibreMap {
    * into the ambient cache before they are in view, at the expense of a little bandwidth and the
    * radio time it takes. A tile fetched ahead is not decoded or held in memory, and such requests
    * are made only while there is room for them beside the view's own. Has no effect when terrain
-   * is not enabled.
+   * is not enabled. Leave it off with a maximum ambient cache size of 0, which would have each
+   * tile downloaded twice.
    *
    * @param enabled true to enable. The default is false.
    */

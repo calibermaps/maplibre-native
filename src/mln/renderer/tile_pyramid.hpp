@@ -105,6 +105,7 @@ private:
                        Range<uint8_t> zoomRange,
                        const util::TileCoverParameters& viewCover,
                        const std::vector<OverscaledTileID>& idealTiles,
+                       const std::optional<LatLngBounds>& bounds,
                        const Tileset*);
     /// keepViewCount: only the requests ahead are let go; the view's waiting tiles stay counted
     void cancelWarming(bool keepViewCount = false);

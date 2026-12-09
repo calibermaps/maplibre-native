@@ -262,7 +262,8 @@ MLN_EXPORT IB_DESIGNABLE @interface MLNMapView : NSView<MLNStylable>
  A tile fetched ahead is not decoded or held in memory: its response waits in the ambient cache,
  and such requests are made only while there is room for them beside the view's own. It costs a
  little bandwidth and the radio time it takes, since not every tile fetched ahead is drawn. The
- default is `NO`. Has no effect when terrain is not enabled.
+ default is `NO`. Has no effect when terrain is not enabled. Leave it off with a maximum ambient
+ cache size of 0, which would have each tile downloaded twice.
  */
 @property (nonatomic, assign) BOOL terrainFetchesTilesAhead;
 
