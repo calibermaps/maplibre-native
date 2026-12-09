@@ -255,8 +255,9 @@ public:
     /// With 3D terrain on and the camera moving: whether the raster and elevation tiles its
     /// motion is about to bring into view are fetched ahead of it. A tile fetched ahead is not
     /// decoded or held, its response waits in the file source's cache, and such requests are
-    /// made only while request slots are free. Default is off. No effect when terrain is not
-    /// enabled, in a map that is not continuous, or with a file source that has no cache.
+    /// made only while request slots are free. It costs a little bandwidth: not every tile fetched
+    /// ahead is drawn. Default is off. No effect when terrain is not enabled, in a map that is not
+    /// continuous, or with a file source that has no cache.
     void setTerrainFetchAhead(bool enabled);
     bool getTerrainFetchAhead() const;
 

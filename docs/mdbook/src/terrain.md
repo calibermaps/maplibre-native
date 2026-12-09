@@ -94,8 +94,9 @@ It is off by default. Turn it on after you make the map:
 | :------- | :------ |
 | C++ | `map.setTerrainFetchAhead(true)` |
 | iOS and macOS | `mapView.terrainFetchesTilesAhead = true` |
+| Android | `maplibreMap.setTerrainFetchesTilesAhead(true)` |
 
-Android has no switch yet.
+It costs a little bandwidth, since not every tile fetched ahead is drawn. An app that wants to spare mobile data or battery can turn it on only on an unmetered network, or leave it off.
 
 How it works:
 

@@ -260,8 +260,9 @@ MLN_EXPORT IB_DESIGNABLE @interface MLNMapView : NSView<MLNStylable>
  motion is about to bring into view before they are in view.
 
  A tile fetched ahead is not decoded or held in memory: its response waits in the ambient cache,
- and such requests are made only while there is room for them beside the view's own. The default
- is `NO`. Has no effect when terrain is not enabled.
+ and such requests are made only while there is room for them beside the view's own. It costs a
+ little bandwidth and the radio time it takes, since not every tile fetched ahead is drawn. The
+ default is `NO`. Has no effect when terrain is not enabled.
  */
 @property (nonatomic, assign) BOOL terrainFetchesTilesAhead;
 
