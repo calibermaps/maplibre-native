@@ -298,6 +298,18 @@ class MapLibreMapTest : BaseTest() {
     }
 
     @Test
+    fun testSetTerrainFetchesTilesAhead() {
+        maplibreMap.setTerrainFetchesTilesAhead(true)
+        verify { nativeMapView.setTerrainFetchesTilesAhead(true) }
+    }
+
+    @Test
+    fun testGetTerrainFetchesTilesAhead() {
+        every { nativeMapView.terrainFetchesTilesAhead } returns true
+        assertEquals(true, maplibreMap.terrainFetchesTilesAhead)
+    }
+
+    @Test
     fun testSetTerrainHazeRange() {
         maplibreMap.setTerrainHazeRange(3.5f)
         verify { nativeMapView.setTerrainHazeRange(3.5f) }

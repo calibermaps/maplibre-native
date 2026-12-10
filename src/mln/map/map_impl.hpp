@@ -133,6 +133,7 @@ public:
     double tileLodZoomShift = 0;
     TileLodMode tileLodMode = TileLodMode::Default;
     TerrainLoadMode terrainLoadMode = TerrainLoadMode::Quality;
+    bool terrainFetchAhead = false;
     TerrainSkirtLength terrainSkirtLength = TerrainSkirtLength::Auto;
     Color terrainHazeColor;
     float terrainHazeRange = 0.0f;

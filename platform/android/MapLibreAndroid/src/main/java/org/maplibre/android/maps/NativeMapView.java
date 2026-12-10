@@ -924,6 +924,22 @@ final class NativeMapView implements NativeMap {
   }
 
   @Override
+  public void setTerrainFetchesTilesAhead(boolean enabled) {
+    if (checkState("setTerrainFetchesTilesAhead")) {
+      return;
+    }
+    nativeSetTerrainFetchesTilesAhead(enabled);
+  }
+
+  @Override
+  public boolean getTerrainFetchesTilesAhead() {
+    if (checkState("getTerrainFetchesTilesAhead")) {
+      return false;
+    }
+    return nativeGetTerrainFetchesTilesAhead();
+  }
+
+  @Override
   public void anchorCenterOnTerrain() {
     if (checkState("anchorCenterOnTerrain")) {
       return;
@@ -2045,6 +2061,12 @@ final class NativeMapView implements NativeMap {
 
   @Keep
   private native void nativeSetDebugAboveGroundLog(boolean enabled);
+
+  @Keep
+  private native void nativeSetTerrainFetchesTilesAhead(boolean enabled);
+
+  @Keep
+  private native boolean nativeGetTerrainFetchesTilesAhead();
 
   @Keep
   private native int nativeGetTerrainLoadMode();

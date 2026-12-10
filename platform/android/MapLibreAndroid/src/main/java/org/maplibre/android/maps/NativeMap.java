@@ -289,6 +289,10 @@ interface NativeMap {
 
   void setTerrainLoadMode(int mode);
 
+  void setTerrainFetchesTilesAhead(boolean enabled);
+
+  boolean getTerrainFetchesTilesAhead();
+
   void setDebugAboveGroundLog(boolean enabled);
 
   int getTerrainLoadMode();

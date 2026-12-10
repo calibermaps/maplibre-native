@@ -1475,6 +1475,14 @@ jni::jboolean NativeMapView::getCenterClampedToGround(JNIEnv&) {
     return jni::jboolean(map->getCenterClampedToGround());
 }
 
+void NativeMapView::setTerrainFetchesTilesAhead(JNIEnv&, jni::jboolean enabled) {
+    map->setTerrainFetchAhead(enabled);
+}
+
+jni::jboolean NativeMapView::getTerrainFetchesTilesAhead(JNIEnv&) {
+    return jni::jboolean(map->getTerrainFetchAhead());
+}
+
 void NativeMapView::setDebugAboveGroundLog(JNIEnv&, jni::jboolean enabled) {
     map->setDebugAboveGroundLog(enabled);
 }
@@ -1675,6 +1683,8 @@ void NativeMapView::registerNative(jni::JNIEnv& env) {
         METHOD(&NativeMapView::getTerrainHazeRange, "nativeGetTerrainHazeRange"),
         METHOD(&NativeMapView::setCenterClampedToGround, "nativeSetCenterClampedToGround"),
         METHOD(&NativeMapView::getCenterClampedToGround, "nativeGetCenterClampedToGround"),
+        METHOD(&NativeMapView::setTerrainFetchesTilesAhead, "nativeSetTerrainFetchesTilesAhead"),
+        METHOD(&NativeMapView::getTerrainFetchesTilesAhead, "nativeGetTerrainFetchesTilesAhead"),
         METHOD(&NativeMapView::setDebugAboveGroundLog, "nativeSetDebugAboveGroundLog"),
         METHOD(&NativeMapView::setTileLodPitchThreshold, "nativeSetTileLodPitchThreshold"),
         METHOD(&NativeMapView::getTileLodPitchThreshold, "nativeGetTileLodPitchThreshold"),

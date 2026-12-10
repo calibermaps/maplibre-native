@@ -451,6 +451,31 @@ public final class MapLibreMap {
   }
 
   /**
+   * Enable or disable fetching terrain tiles ahead of the camera. While the map moves over 3D
+   * terrain, the raster and elevation tiles its motion is about to bring into view are fetched
+   * into the ambient cache before they are in view, at the expense of a little bandwidth and the
+   * radio time it takes. A tile fetched ahead is not decoded or held in memory, and such requests
+   * are made only while there is room for them beside the view's own. Has no effect when terrain
+   * is not enabled. Leave it off with a maximum ambient cache size of 0, which would have each
+   * tile downloaded twice.
+   *
+   * @param enabled true to enable. The default is false.
+   */
+  public void setTerrainFetchesTilesAhead(boolean enabled) {
+    nativeMapView.setTerrainFetchesTilesAhead(enabled);
+  }
+
+  /**
+   * Check whether terrain tiles are fetched ahead of the camera.
+   *
+   * @return true if enabled
+   * @see MapLibreMap#setTerrainFetchesTilesAhead(boolean)
+   */
+  public boolean getTerrainFetchesTilesAhead() {
+    return nativeMapView.getTerrainFetchesTilesAhead();
+  }
+
+  /**
    * Selects whether terrain tiles are skirted. Default is {@link TerrainSkirtLength#AUTO}.
    * {@link TerrainSkirtLength#NONE} suits a map drawn over a transparent background, where the
    * skirts would show as vertical artifacts. Has no effect when terrain is not enabled.

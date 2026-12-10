@@ -376,6 +376,10 @@ public:
 
     jni::jboolean getCenterClampedToGround(JNIEnv&);
 
+    void setTerrainFetchesTilesAhead(JNIEnv&, jni::jboolean);
+
+    jni::jboolean getTerrainFetchesTilesAhead(JNIEnv&);
+
     void setDebugAboveGroundLog(JNIEnv&, jni::jboolean);
 
     void setTileLodPitchThreshold(JNIEnv&, jni::jdouble);

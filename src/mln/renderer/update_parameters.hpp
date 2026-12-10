@@ -67,6 +67,8 @@ public:
     double tileLodZoomShift = 0;
     TileLodMode tileLodMode = TileLodMode::Default;
     TerrainLoadMode terrainLoadMode = TerrainLoadMode::Quality;
+    // Map::setTerrainFetchAhead
+    bool terrainFetchAhead = false;
     TerrainSkirtLength terrainSkirtLength = TerrainSkirtLength::Auto;
     // Distance haze over the terrain (Map::setTerrainHaze); a range of 0 is no haze.
     Color terrainHazeColor;
