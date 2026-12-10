@@ -16,6 +16,7 @@
 
 #include <mapbox/geometry/envelope.hpp>
 
+#include <array>
 #include <cmath>
 #include <algorithm>
 #include <unordered_set>
@@ -56,6 +57,58 @@ std::vector<OverscaledTileID> demTilesOfMesh(const std::vector<UnwrappedTileID>&
         };
         std::ranges::stable_sort(
             tiles, [&](const OverscaledTileID& a, const OverscaledTileID& b) { return distance2(a) < distance2(b); });
+    }
+    return tiles;
+}
+
+// A few coarse tiles over the ground all around `origin`, as far as the farthest of `cover` reaches: a
+// turn of the camera brings in ground whose own tiles are still on their way, and these stand in for
+// them. A zoom coarser than the coarsest tile of the cover, and coarser again until it takes at most
+// `maxTiles`; none when even the source's minzoom takes more.
+template <typename Tiles>
+std::vector<OverscaledTileID> groundAllAround(const Tiles& cover,
+                                              const Range<uint8_t>& zoomRange,
+                                              const std::array<double, 2>& origin) {
+    constexpr int64_t maxTiles = 16;
+    int32_t coarsest = zoomRange.max;
+    double reach = 0.0;
+    for (const auto& tile : cover) {
+        coarsest = std::min<int32_t>(coarsest, tile.canonical.z);
+        const double scale = static_cast<double>(1u << tile.canonical.z);
+        const double wrap = tile.wrap;
+        for (const uint32_t cx : {0u, 1u}) {
+            for (const uint32_t cy : {0u, 1u}) {
+                const double dx = (tile.canonical.x + cx) / scale + wrap - origin[0];
+                const double dy = (tile.canonical.y + cy) / scale - origin[1];
+                reach = std::max(reach, std::hypot(dx, dy));
+            }
+        }
+    }
+    const auto first = [&](const double at, const int32_t z) {
+        return static_cast<int64_t>(std::floor(at * static_cast<double>(1u << z)));
+    };
+    const auto tilesAcross = [&](const int32_t z) {
+        return first(origin[0] + reach, z) - first(origin[0] - reach, z) + 1;
+    };
+    int32_t z = std::clamp<int32_t>(coarsest - 1, zoomRange.min, zoomRange.max);
+    while (z > zoomRange.min && tilesAcross(z) * tilesAcross(z) > maxTiles) {
+        --z;
+    }
+    if (tilesAcross(z) * tilesAcross(z) > maxTiles) {
+        return {};
+    }
+    const int64_t dim = int64_t{1} << z;
+    const int64_t y0 = std::max<int64_t>(0, first(origin[1] - reach, z));
+    const int64_t y1 = std::min<int64_t>(dim - 1, first(origin[1] + reach, z));
+    std::vector<OverscaledTileID> tiles;
+    for (int64_t x = first(origin[0] - reach, z); x <= first(origin[0] + reach, z); ++x) {
+        const int64_t wrapped = ((x % dim) + dim) % dim;
+        for (int64_t y = y0; y <= y1; ++y) {
+            tiles.emplace_back(
+                static_cast<uint8_t>(z),
+                static_cast<int16_t>((x - wrapped) / dim),
+                CanonicalTileID(static_cast<uint8_t>(z), static_cast<uint32_t>(wrapped), static_cast<uint32_t>(y)));
+        }
     }
     return tiles;
 }
@@ -226,6 +279,25 @@ void TilePyramid::update(const std::vector<Immutable<style::LayerProperties>>& l
     if (parameters.coverTileLimit > 0) {
         util::keepNearestTiles(idealTiles, parameters.coverTileLimit, parameters.coverTileLimitOrigin);
         util::keepNearestTiles(panTiles, parameters.coverTileLimit, parameters.coverTileLimitOrigin);
+    }
+
+    // Over terrain, the ground a turn brings in is drawn before its tiles come: with no DEM tile or
+    // ancestor flat at sea level, and with no imagery see-through, and either way the sky shows where the
+    // ground is. The DEM and the imagery also keep coarse tiles all around the camera, asked for with the
+    // pan tiles, to stand in until the turn's own tiles come. Not for still renders: they wait for every
+    // tile anyway.
+    if (parameters.mode == MapMode::Continuous && parameters.elevationProvider && parameters.tileLodOrigin) {
+        std::vector<OverscaledTileID> around;
+        if (parameters.meshTiles && !parameters.meshTiles->empty()) {
+            around = groundAllAround(*parameters.meshTiles, zoomRange, *parameters.tileLodOrigin);
+        } else if (type == SourceType::Raster && !idealTiles.empty()) {
+            around = groundAllAround(idealTiles, zoomRange, *parameters.tileLodOrigin);
+        }
+        for (const auto& id : around) {
+            if (std::ranges::find(panTiles, id) == panTiles.end()) {
+                panTiles.push_back(id);
+            }
+        }
     }
 
     // After the cap, so that it keeps the tiles it did and only these go
