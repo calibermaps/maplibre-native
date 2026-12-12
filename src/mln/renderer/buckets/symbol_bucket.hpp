@@ -373,7 +373,9 @@ public:
 
                 .a6 = {aSizeMin, aSizeMax},
 
-                .a7 = {heightOffset}};
+                .a7 = {
+                    heightOffset
+                }};
     }
 #else
     static SymbolLayoutAttributes layoutAttributes(Point<float> labelAnchor,

@@ -542,45 +542,44 @@ TEST(CrossTileSymbolLayerIndex, symbolHeightAnchorOnTerrain) {
 
     // Whether each label keeps a cross-tile ID, i.e. is within the view, over ground `groundHeight` m high. The
     // labels are at the same place and differ in their `symbol-height-offset`.
-    const auto labelsInView = [&](std::vector<float> heightOffsets,
-                                  style::SymbolHeightAnchorType anchor,
-                                  std::optional<float> groundHeight) {
-        const SymbolElevationFn ground = [&](const Point<float>&) {
-            return groundHeight.value_or(0.0f);
+    const auto labelsInView =
+        [&](std::vector<float> heightOffsets, style::SymbolHeightAnchorType anchor, std::optional<float> groundHeight) {
+            const SymbolElevationFn ground = [&](const Point<float>&) {
+                return groundHeight.value_or(0.0f);
+            };
+            auto layout = makeMutable<style::SymbolLayoutProperties::PossiblyEvaluated>();
+            layout->get<style::SymbolHeightAnchor>() = anchor;
+            std::vector<SymbolInstance> instances;
+            for (const float heightOffset : heightOffsets) {
+                instances.push_back(makeSymbolInstance(1322, 538, u"Javorový vrch", heightOffset));
+            }
+            SymbolBucket bucket{std::move(layout),
+                                {},
+                                16.0f,
+                                1.0f,
+                                0,
+                                false,
+                                false,
+                                "test",
+                                std::move(instances),
+                                {},
+                                1.0f,
+                                false,
+                                {},
+                                false /*iconsInText*/};
+            uint32_t maxCrossTileID = 0;
+            CrossTileSymbolLayerIndex index(maxCrossTileID);
+            bucket.registerAtCrossTileIndex(index, renderTile, groundHeight ? &ground : nullptr);
+            std::vector<bool> result;
+            for (const auto& instance : bucket.symbolInstances) {
+                result.push_back(instance.getCrossTileID() != SymbolInstance::invalidCrossTileID);
+            }
+            return result;
         };
-        auto layout = makeMutable<style::SymbolLayoutProperties::PossiblyEvaluated>();
-        layout->get<style::SymbolHeightAnchor>() = anchor;
-        std::vector<SymbolInstance> instances;
-        for (const float heightOffset : heightOffsets) {
-            instances.push_back(makeSymbolInstance(1322, 538, u"Javorový vrch", heightOffset));
-        }
-        SymbolBucket bucket{std::move(layout),
-                            {},
-                            16.0f,
-                            1.0f,
-                            0,
-                            false,
-                            false,
-                            "test",
-                            std::move(instances),
-                            {},
-                            1.0f,
-                            false,
-                            {},
-                            false /*iconsInText*/};
-        uint32_t maxCrossTileID = 0;
-        CrossTileSymbolLayerIndex index(maxCrossTileID);
-        bucket.registerAtCrossTileIndex(index, renderTile, groundHeight ? &ground : nullptr);
-        std::vector<bool> result;
-        for (const auto& instance : bucket.symbolInstances) {
-            result.push_back(instance.getCrossTileID() != SymbolInstance::invalidCrossTileID);
-        }
-        return result;
-    };
     const auto inView =
         [&](float heightOffset, style::SymbolHeightAnchorType anchor, std::optional<float> groundHeight) -> bool {
-            return labelsInView({heightOffset}, anchor, groundHeight).at(0);
-        };
+        return labelsInView({heightOffset}, anchor, groundHeight).at(0);
+    };
 
     using style::SymbolHeightAnchorType;
     constexpr auto Ground = SymbolHeightAnchorType::Ground;

@@ -223,8 +223,10 @@ TEST(StyleConversion, SymbolHeightOffsetFromFeature) {
 
     const auto layout = symbolLayer.impl().layout.evaluate(PropertyEvaluationParameters(16.0f));
     const CanonicalTileID canonical(16, 0, 0);
-    EXPECT_EQ(150.0f, layout.evaluate<SymbolHeightOffset>(16.0f, StubGeometryTileFeature({{"elevation", 150.0}}), canonical));
-    EXPECT_EQ(0.0f, layout.evaluate<SymbolHeightOffset>(16.0f, StubGeometryTileFeature({{"elevation", 0.0}}), canonical));
+    EXPECT_EQ(150.0f,
+              layout.evaluate<SymbolHeightOffset>(16.0f, StubGeometryTileFeature({{"elevation", 150.0}}), canonical));
+    EXPECT_EQ(0.0f,
+              layout.evaluate<SymbolHeightOffset>(16.0f, StubGeometryTileFeature({{"elevation", 0.0}}), canonical));
     EXPECT_EQ(0.0f, layout.evaluate<SymbolHeightOffset>(16.0f, StubGeometryTileFeature({}), canonical))
         << "a feature without the value takes the default";
 }

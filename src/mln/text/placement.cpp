@@ -440,13 +440,8 @@ JointPlacement Placement::placeSymbol(const SymbolInstance& symbolInstance, cons
                                                           ctx.pitchTextWithMap,
                                                           static_cast<float>(ctx.getTransformState().getBearing()));
                     textBoxes.clear();
-                    if (!canPlaceAtVariableAnchor(textBox,
-                                                  anchor,
-                                                  shift,
-                                                  variableTextAnchors,
-                                                  posMatrix,
-                                                  ctx.pixelRatio,
-                                                  getElevation)) {
+                    if (!canPlaceAtVariableAnchor(
+                            textBox, anchor, shift, variableTextAnchors, posMatrix, ctx.pixelRatio, getElevation)) {
                         continue;
                     }
 
