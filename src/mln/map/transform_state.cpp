@@ -126,9 +126,9 @@ void TransformState::matrixFor(mat4& matrix, const UnwrappedTileID& tileID) cons
     matrix::scale(matrix, matrix, s / util::EXTENT, s / util::EXTENT, 1);
 }
 
-void TransformState::getProjMatrix(mat4& projMatrix, uint16_t nearZ, bool aligned) const {
+double TransformState::getFarZ() const {
     if (size.isEmpty()) {
-        return;
+        return 0;
     }
 
     const double cameraToCenterDistance = getCameraToCenterDistance();
@@ -159,7 +159,16 @@ void TransformState::getProjMatrix(mat4& projMatrix, uint16_t nearZ, bool aligne
     // Calculate z distance of the farthest fragment that should be rendered.
     const double furthestDistance = cameraToLowestDistance / (1 - tanMultiple);
     // Add a bit extra to avoid precision problems when a fragment's distance is exactly `furthestDistance`
-    const double farZ = furthestDistance * 1.01;
+    return furthestDistance * 1.01;
+}
+
+void TransformState::getProjMatrix(mat4& projMatrix, uint16_t nearZ, bool aligned) const {
+    if (size.isEmpty()) {
+        return;
+    }
+
+    const ScreenCoordinate offset = getCenterOffset();
+    const double farZ = getFarZ();
 
     // Make sure the camera state is up-to-date
     updateCameraState();

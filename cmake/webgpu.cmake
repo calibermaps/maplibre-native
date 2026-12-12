@@ -47,6 +47,7 @@ list(APPEND
         ${PROJECT_SOURCE_DIR}/src/mln/shaders/webgpu/symbol.cpp
         ${PROJECT_SOURCE_DIR}/src/mln/shaders/webgpu/terrain.cpp
         ${PROJECT_SOURCE_DIR}/src/mln/shaders/webgpu/terrain_depth.cpp
+        ${PROJECT_SOURCE_DIR}/src/mln/shaders/webgpu/sky.cpp
         ${PROJECT_SOURCE_DIR}/src/mln/shaders/webgpu/widevector.cpp
         ${PROJECT_SOURCE_DIR}/src/mln/webgpu/vertex_buffer_resource.cpp
         ${PROJECT_SOURCE_DIR}/src/mln/webgpu/vertex_attribute.cpp
@@ -88,6 +89,7 @@ list(APPEND
         ${PROJECT_SOURCE_DIR}/include/mln/shaders/webgpu/symbol.hpp
         ${PROJECT_SOURCE_DIR}/include/mln/shaders/webgpu/terrain.hpp
         ${PROJECT_SOURCE_DIR}/include/mln/shaders/webgpu/terrain_depth.hpp
+        ${PROJECT_SOURCE_DIR}/include/mln/shaders/webgpu/sky.hpp
         ${PROJECT_SOURCE_DIR}/include/mln/shaders/webgpu/widevector.hpp
         ${PROJECT_SOURCE_DIR}/include/mln/webgpu/texture2d.hpp
         ${PROJECT_SOURCE_DIR}/include/mln/webgpu/uniform_buffer.hpp
