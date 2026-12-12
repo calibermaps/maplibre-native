@@ -24,9 +24,21 @@ using EvaluatedSky = style::SkyProperties::PossiblyEvaluated;
 
 namespace sky {
 
+/// The depth range maplibre-gl-js gives its fog: the camera to sea level distance, where the fog
+/// begins, and its far plane, where the fog is full. Both in pixels of view depth.
+struct FogPlanes {
+    double nearZ = 0;
+    double farZ = 0;
+};
+FogPlanes fogPlanes(const TransformState&);
+
 /// Pixels above the view's center where the sky begins: the edge of the ground at native's far
 /// plane (TransformState::getFarZ), and never below maplibre-gl-js's horizon (getMercatorSkyHorizon).
 double horizon(const TransformState&);
+
+/// How much of the fog shows at a pitch: none below 60 degrees, all of it from 70 (the horizon is
+/// out of view below that).
+double fogOpacity(double pitchRadians);
 
 /// The sky as its shader takes it: the device pixels above the horizon at a point (x, y) of the
 /// view, from -1 to 1 with y up, are x * line[0] + y * line[1] + line[2].
@@ -36,9 +48,22 @@ struct Horizon {
 };
 Horizon horizonLine(const EvaluatedSky&, const TransformState&, float pixelRatio);
 
+/// The fog over the terrain as its shaders take it: fog depth = ramp[0] - ramp[1] / view depth, 0
+/// at the fog's near plane and 1 at its far plane.
+struct Fog {
+    Color fogColor;
+    Color horizonColor;
+    std::array<float, 2> ramp{{0.0f, 0.0f}};
+    float groundBlend = 1.0f;
+    float horizonFogBlend = 1.0f;
+    float opacity = 0.0f; // 0 is no fog
+};
+Fog fog(const EvaluatedSky&, const TransformState&);
+
 } // namespace sky
 
-/// The style's root `sky`, drawn above the horizon before everything else.
+/// The style's root `sky`: drawn above the horizon before everything else, and the fog the terrain
+/// takes from it (RenderTerrain).
 class RenderSky {
 public:
     explicit RenderSky(Immutable<style::Sky::Impl>);

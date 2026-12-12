@@ -10,6 +10,7 @@
 #include <mln/gfx/vertex_buffer.hpp>
 #include <mln/gfx/index_buffer.hpp>
 #include <mln/gfx/index_vector.hpp>
+#include <mln/renderer/render_sky.hpp>
 #include <mln/renderer/terrain_cache_policy.hpp>
 #include <mln/renderer/texture_pool.hpp>
 #include <mln/renderer/terrain_elevation_index.hpp>
@@ -380,6 +381,12 @@ public:
     };
     Haze getHaze(const TransformState& state) const;
 
+    /// The style's sky as of the last update, for its fog over far ground; none is no fog. The fog
+    /// and the haze both apply: the fog first, then the map's haze over it.
+    void setSky(std::optional<EvaluatedSky> sky_) { sky = std::move(sky_); }
+    /// The sky's fog as the shaders take it in this view; opacity 0 without a sky.
+    sky::Fog getFog(const TransformState& state) const;
+
     /**
      * @brief Get the source ID providing DEM data
      */
@@ -579,6 +586,8 @@ private:
     // The map's distance haze, taken from each update for the tweaker.
     Color hazeColor;
     float hazeRange = 0.0f;
+    // The style's evaluated sky, for the fog (RenderOrchestrator::updateLayers sets it each frame).
+    std::optional<EvaluatedSky> sky;
 
     // Layer group for terrain drawables
     LayerGroupBasePtr layerGroup;

@@ -45,6 +45,56 @@ double mercatorHorizon(const TransformState& state) {
 
 } // namespace
 
+FogPlanes fogPlanes(const TransformState& state) {
+    // maplibre-gl-js createMercatorProjectedCamera and calculateNearFarZ: its fog matrix is its
+    // projection with the near plane at the camera's distance to sea level and the far plane its
+    // own, which ends at its horizon. Native's far plane reaches farther (TransformState::getProjMatrix),
+    // so the fog takes gl-js's planes rather than the projection's.
+    const double pitch = state.getPitch();
+    const double limitedPitch = std::min(pitch, maxHorizonAngle);
+    const double cameraToCenter = state.getCameraToCenterDistance();
+    const double ppm = pixelsPerMeter(state);
+    const double elevation = state.getCenterAltitude();
+    const double cameraToSeaLevel = std::max(cameraToCenter / 2,
+                                             cameraToCenter + elevation * ppm / std::cos(limitedPitch));
+
+    const double cameraAltitude = std::cos(pitch) * cameraToCenter / ppm + elevation;
+    const double minElevation = std::min({elevation, state.getLowestGround(), cameraAltitude - 100.0});
+    const double lowestPlane = minElevation < 0 ? cameraToSeaLevel - minElevation * ppm / std::cos(limitedPitch)
+                                                : cameraToSeaLevel;
+
+    const Size size = state.getSize();
+    if (size.isEmpty()) {
+        return {.nearZ = cameraToSeaLevel, .farZ = cameraToSeaLevel * 2};
+    }
+    const double width = size.width;
+    const double height = size.height;
+    const double roll = state.getRoll();
+    const EdgeInsets insets = state.getEdgeInsets();
+    const double offsetY = 0.5 * (insets.top() - insets.bottom()); // TransformState::getCenterOffset
+    const double groundAngle = std::numbers::pi / 2 + pitch;
+    const auto surfaceDistance = [&](double angle) {
+        return std::sin(angle) * lowestPlane /
+               std::sin(std::clamp(std::numbers::pi - groundAngle - angle, 0.01, std::numbers::pi - 0.01));
+    };
+
+    const double zfov = state.getFieldOfView() *
+                        (std::abs(std::cos(roll)) * height + std::abs(std::sin(roll)) * width) / height;
+    const double topHalfSurfaceDistance = surfaceDistance(zfov * (0.5 + offsetY / height));
+
+    const double horizonPixels = mercatorHorizon(state);
+    const double horizonAngle = std::atan(horizonPixels / cameraToCenter);
+    const double minFovCenterToHorizon = std::numbers::pi / 2 - maxHorizonAngle;
+    const double fovCenterToHorizon = horizonAngle > minFovCenterToHorizon
+                                          ? 2 * horizonAngle * (0.5 + offsetY / (horizonPixels * 2))
+                                          : minFovCenterToHorizon;
+    const double topHalfSurfaceDistanceHorizon = surfaceDistance(fovCenterToHorizon);
+
+    const double topHalfMinDistance = std::min(topHalfSurfaceDistance, topHalfSurfaceDistanceHorizon);
+    const double farZ = (std::cos(std::numbers::pi / 2 - limitedPitch) * topHalfMinDistance + lowestPlane) * 1.01;
+    return {.nearZ = cameraToSeaLevel, .farZ = farZ};
+}
+
 double horizon(const TransformState& state) {
     // maplibre-gl-js getMercatorSkyHorizon
     const double horizonPixels = mercatorHorizon(state);
@@ -67,6 +117,11 @@ double horizon(const TransformState& state) {
     return std::max(horizonPixels, farHorizon);
 }
 
+double fogOpacity(double pitchRadians) {
+    const double pitch = util::rad2deg(pitchRadians);
+    return std::clamp((pitch - 60.0) / 10.0, 0.0, 1.0);
+}
+
 Horizon horizonLine(const EvaluatedSky& evaluated, const TransformState& state, float pixelRatio) {
     // maplibre-gl-js getSkyHorizonUniforms: the horizon is a line through the point `horizon` pixels
     // above the center, turned with the roll, and its normal points up the rolled view.
@@ -81,6 +136,25 @@ Horizon horizonLine(const EvaluatedSky& evaluated, const TransformState& state, 
                       static_cast<float>(0.5 * height * std::cos(roll) * flip),
                       static_cast<float>(-horizon(state) * pixelRatio)}},
             .skyHorizonBlend = static_cast<float>(evaluated.get<style::SkySkyHorizonBlend>() * height / 2)};
+}
+
+Fog fog(const EvaluatedSky& evaluated, const TransformState& state) {
+    // maplibre-gl-js terrain fog: fog depth is the fog matrix's depth, from 0 at its near plane to 1
+    // at its far plane, f / (f - n) * (1 - n / d) at view depth d.
+    const FogPlanes planes = fogPlanes(state);
+    const double n = planes.nearZ;
+    const double f = planes.farZ;
+    Fog result{.fogColor = evaluated.get<style::SkyFogColor>(),
+               .horizonColor = evaluated.get<style::SkyHorizonColor>(),
+               .groundBlend = std::clamp(evaluated.get<style::SkyFogGroundBlend>(), 0.0f, 1.0f),
+               .horizonFogBlend = std::clamp(evaluated.get<style::SkyHorizonFogBlend>(), 0.0f, 1.0f),
+               .opacity = static_cast<float>(fogOpacity(state.getPitch()))};
+    if (f <= n || result.groundBlend >= 1.0f) {
+        result.opacity = 0.0f;
+        return result;
+    }
+    result.ramp = {{static_cast<float>(f / (f - n)), static_cast<float>(f * n / (f - n))}};
+    return result;
 }
 
 } // namespace sky

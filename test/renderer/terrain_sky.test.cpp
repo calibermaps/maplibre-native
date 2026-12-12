@@ -126,6 +126,25 @@ TEST(TerrainSky, TheSkyBeginsWhereTheGroundEnds) {
     EXPECT_NEAR(sky::horizon(state), 202.748, 1e-3);
 }
 
+// The fog's depth range is maplibre-gl-js's: at a pitch of 85 degrees in a 512 px view (its
+// terrain/fog render tests) it runs from the camera's distance to sea level, 768 px, to gl-js's far
+// plane at 5150.6 px (calculateNearFarZ). It fades in between pitches 60 and 70.
+TEST(TerrainSky, TheFogPlanesAreGLJSs) {
+    TransformState state;
+    state.setSize({512, 512});
+    state.setMaxPitch(util::deg2rad(85.0));
+    state.setLatLngZoom(LatLng{31.55, 35.38}, 15.0);
+    state.setPitch(util::deg2rad(85.0));
+
+    const sky::FogPlanes planes = sky::fogPlanes(state);
+    EXPECT_NEAR(planes.nearZ, 768.0, 1e-3);
+    EXPECT_NEAR(planes.farZ, 5150.58, 1e-2);
+
+    EXPECT_EQ(sky::fogOpacity(util::deg2rad(55.0)), 0.0);
+    EXPECT_NEAR(sky::fogOpacity(util::deg2rad(65.0)), 0.5, 1e-9);
+    EXPECT_EQ(sky::fogOpacity(util::deg2rad(85.0)), 1.0);
+}
+
 // Above the horizon the view shows the sky color; the ground below keeps its drape.
 TEST(TerrainSky, TheSkyFillsTheViewAboveTheHorizon) {
     SkyView view(
@@ -193,6 +212,39 @@ TEST(TerrainSky, NoSkyShowsBelowTheGroundEnd) {
             EXPECT_EQ(pixel(image, 256, static_cast<uint32_t>(groundEnd) - 2), blue)
                 << (view == &flat ? "flat" : "terrain") << " at pitch " << pitch;
         }
+    }
+}
+
+// The far ground takes the fog as maplibre-gl-js draws it (draw_fog.ts, fog.fragment.glsl): the fog
+// color over the ground, alpha blended at (fog depth past fog-ground-blend)^2. At a pitch of 85 the
+// ground past gl-js's far plane, which native draws up to its own (TheSkyBeginsWhereTheGroundEnds),
+// is all the horizon color, and the near ground keeps the drape. Below a pitch of 60 there is no fog.
+TEST(TerrainSky, FarGroundTakesTheFog) {
+    SkyView view(R"({"sky-color": "#0000ff", "horizon-color": "#0000ff", "fog-color": "#0000ff",
+                     "sky-horizon-blend": 0, "fog-ground-blend": 0.5, "horizon-fog-blend": 0})");
+    const PremultipliedImage image = view.render(85.0);
+    EXPECT_EQ(pixel(image, 256, 511), green);
+    for (const uint32_t y : {192u, 196u}) {
+        const auto px = pixel(image, 256, y);
+        EXPECT_LE(px[1], 2) << "y " << y;
+        EXPECT_GE(px[2], 253) << "y " << y;
+    }
+    // Row 215: the ground is 1933 px deep (66.94 px of camera height over the sine of 5 degrees less
+    // atan(40.5 / 768)), so the fog depth is 5150.6 / 4382.6 * (1 - 768 / 1933) = 0.708 and the fog
+    // covers ((0.708 - 0.5) / 0.5)^2 = 0.174 of the green: 200 * 0.826 = 165 green, 255 * 0.174 = 44 blue.
+    EXPECT_NEAR(pixel(image, 256, 215)[1], 165, 4);
+    EXPECT_NEAR(pixel(image, 256, 215)[2], 44, 4);
+    // Down the view the fog thins out.
+    int previous = 255;
+    for (uint32_t y = 201; y < 512; y += 8) {
+        const int fogBlue = pixel(image, 256, y)[2];
+        EXPECT_LE(fogBlue, previous) << "y " << y;
+        previous = fogBlue;
+    }
+
+    const PremultipliedImage at55 = view.render(55.0);
+    for (uint32_t y = 0; y < 512; y += 16) {
+        EXPECT_EQ(pixel(at55, 256, y), green) << "y " << y;
     }
 }
 
