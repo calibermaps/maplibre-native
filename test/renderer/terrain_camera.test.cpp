@@ -1397,8 +1397,9 @@ const char* fineRampStyle = R"STYLE({
 
 // A continuous map over the ramp with the clamp on, at pitch 85 looking north. The center starts over
 // the flat ground north of the ridge line with the eye over it too; moving the center south puts the eye,
-// a few kilometers behind it, over the climb. Tiles requested once `tileDelay` is set are sent that long
-// after they were first asked for, as on a slow link.
+// a few kilometers behind it, over the climb. Tiles first asked for while `holdNewTiles` is set are not
+// sent until it is cleared, as on a slow link. It is a hold and not a delay, so the tiles do not arrive in
+// the middle of a pan on a slow renderer.
 struct FrameCounter final : MapObserver {
     void onDidFinishRenderingFrame(const RenderFrameStatus&) override { ++frames; }
     long frames = 0;
@@ -1411,8 +1412,9 @@ struct EyeOverTheClimb {
                                                                                   ClientOptions());
     HeadlessFrontend frontend{{390, 844}, 1};
     MapAdapter map;
-    std::map<std::string, std::chrono::steady_clock::time_point> askedFor;
-    std::chrono::milliseconds tileDelay{0};
+    std::set<std::string> askedFor;
+    std::set<std::string> held;
+    bool holdNewTiles = false;
 
     EyeOverTheClimb()
         : map(frontend,
@@ -1420,8 +1422,10 @@ struct EyeOverTheClimb {
               fileSource,
               MapOptions().withMapMode(MapMode::Continuous).withSize(frontend.getSize())) {
         fileSource->tileResponse = [this](const Resource& resource) -> std::optional<Response> {
-            const auto now = std::chrono::steady_clock::now();
-            if (now - askedFor.emplace(resource.url, now).first->second < tileDelay) {
+            if (askedFor.insert(resource.url).second && holdNewTiles) {
+                held.insert(resource.url);
+            }
+            if (holdNewTiles && held.contains(resource.url)) {
                 return std::nullopt;
             }
             Response res;
@@ -1513,7 +1517,7 @@ TEST(TerrainCamera, APanIntoGroundThatIsStillLoadingDoesNotLetTheCameraDownIntoI
     ASSERT_GT(rig.clearance(), 0.0) << "the eye starts over the climb";
     ASSERT_TRUE(rig.groundUnderTheEyeIsKnown());
 
-    rig.tileDelay = std::chrono::seconds(60);
+    rig.holdNewTiles = true;
     rig.map.setGestureInProgress(true);
     double centerAltitudeWhenKnown = *rig.map.getCameraOptions().centerAltitude;
     int unknown = 0;
@@ -1535,7 +1539,7 @@ TEST(TerrainCamera, APanIntoGroundThatIsStillLoadingDoesNotLetTheCameraDownIntoI
         << "the camera was let down " << centerAltitudeWhenKnown - lowestCenterWhileUnknown << " m over unknown ground";
 
     // The tiles arrive, and the camera clears the ground they show.
-    rig.tileDelay = std::chrono::milliseconds(0);
+    rig.holdNewTiles = false;
     rig.map.setGestureInProgress(false);
     rig.pump(std::chrono::milliseconds(30000), [&] { return rig.groundUnderTheEyeIsKnown() && rig.clearance() > 0.0; });
     EXPECT_GT(rig.clearance(), 0.0);
