@@ -196,6 +196,10 @@ Render renderScene(TerrainSkirtLength skirts,
     observer.didBecomeIdleCallback = [&] {
         idle = true;
     };
+    long frames = 0;
+    observer.didFinishRenderingFrameCallback = [&](MapObserver::RenderFrameStatus) {
+        ++frames;
+    };
     HeadlessFrontend frontend{{402, 874}, 1};
     MapAdapter map(
         frontend, observer, fileSource, MapOptions().withMapMode(MapMode::Continuous).withSize(frontend.getSize()));
@@ -218,14 +222,21 @@ Render renderScene(TerrainSkirtLength skirts,
         return frontend.readStillImage();
     };
     // Once the frame has stayed the same for a second, and the map has said it is idle unless a tile is
-    // withheld; a minute is as long as it waits.
+    // withheld. It gives up once a minute and 300 frames have both gone by (software GL on a loaded machine
+    // drew too few frames in a minute), or after 15 minutes in any case.
     const auto settle = [&] {
         idle = false;
         const auto start = std::chrono::steady_clock::now();
+        const long startFrames = frames;
         pump(std::chrono::milliseconds(500));
         PremultipliedImage last = read();
         int unchanged = 0;
-        while (std::chrono::steady_clock::now() - start < std::chrono::seconds(60)) {
+        const auto waiting = [&] {
+            const auto elapsed = std::chrono::steady_clock::now() - start;
+            return elapsed < std::chrono::minutes(15) &&
+                   (elapsed < std::chrono::seconds(60) || frames - startFrames < 300);
+        };
+        while (waiting()) {
             if (unchanged >= 4 && (idle || withheldDemTile)) {
                 return last;
             }
