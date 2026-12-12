@@ -1332,6 +1332,7 @@ void RenderOrchestrator::updateLayers(gfx::ShaderRegistry& shaders,
 
     // Update terrain if enabled
     if (renderTerrain && renderTerrain->isEnabled()) {
+        renderTerrain->setSky(renderSky ? std::optional<EvaluatedSky>(renderSky->getEvaluated()) : std::nullopt);
         renderTerrain->update(*this, shaders, context, texturePool, state, updateParameters, renderTree, changes);
     }
 

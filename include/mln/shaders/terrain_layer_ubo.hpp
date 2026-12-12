@@ -44,15 +44,20 @@ struct alignas(16) TerrainEvaluatedPropsUBO {
     /*  0 */ std::array<float, 4> unpack; // DEM unpack vector for the source's encoding
     /* 16 */ float exaggeration;
     /* 20 */ float elevation_offset;
-    /* 24 */ float pad1;
-    /* 28 */ float pad2;
-    /* 32 */ std::array<float, 4> haze_color; // distance haze, premultiplied; clear when there is none
-    /* 48 */ std::array<float, 2> haze_ramp;  // haze = clamp(x - y / view depth, 0, 1)^2 (TerrainLayerTweaker)
-    /* 56 */ float pad3;
-    /* 60 */ float pad4;
-    /* 64 */
+    /* 24 */ float fog_ground_blend;             // the style sky's fog-ground-blend
+    /* 28 */ float horizon_fog_blend;            // the style sky's horizon-fog-blend
+    /* 32 */ std::array<float, 4> haze_color;    // distance haze, premultiplied; clear when there is none
+    /* 48 */ std::array<float, 2> haze_ramp;     // haze = clamp(x - y / view depth, 0, 1)^2 (TerrainLayerTweaker)
+    /* 56 */ std::array<float, 2> fog_ramp;      // sky fog depth = x - y / view depth (sky::fog)
+    /* 64 */ std::array<float, 4> fog_color;     // the style sky's fog-color, premultiplied
+    /* 80 */ std::array<float, 4> horizon_color; // the style sky's horizon-color, premultiplied
+    /* 96 */ float fog_opacity;                  // 0 is no sky fog
+    /* 100 */ float pad1;
+    /* 104 */ float pad2;
+    /* 108 */ float pad3;
+    /* 112 */
 };
-static_assert(sizeof(TerrainEvaluatedPropsUBO) == 64);
+static_assert(sizeof(TerrainEvaluatedPropsUBO) == 112);
 
 } // namespace shaders
 } // namespace mln

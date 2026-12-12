@@ -15,12 +15,17 @@ layout (std140) uniform TerrainEvaluatedPropsUBO {
     highp vec4 u_unpack;
     highp float u_exaggeration;
     highp float u_elevation_offset;
-    lowp float props_pad1;
-    lowp float props_pad2;
+    highp float u_fog_ground_blend;
+    highp float u_horizon_fog_blend;
     highp vec4 u_haze_color; // premultiplied; clear when there is no haze
     highp vec2 u_haze_ramp; // haze = clamp(x - y / view depth, 0, 1)^2
+    highp vec2 u_fog_ramp; // sky fog depth = x - y / view depth
+    highp vec4 u_fog_color; // premultiplied
+    highp vec4 u_horizon_color; // premultiplied
+    highp float u_fog_opacity; // 0 is no sky fog
+    lowp float props_pad1;
+    lowp float props_pad2;
     lowp float props_pad3;
-    lowp float props_pad4;
 };
 
 layout (location = 0) in vec4 a_pos; // xy = tile position, z = skirt flag (1 = skirt vertex)
@@ -49,6 +54,6 @@ void main() {
                 (pos.y == 8192.0 && (edges & 4) == 0) || (pos.x == 0.0 && (edges & 8) == 0);
     float ele_delta = a_pos.z == 1.0 && !bare ? u_elevation_offset : 0.0;
     gl_Position = u_matrix * vec4(pos.x, pos.y, v_elevation - ele_delta, 1.0);
-    // The view depth, for the distance haze
+    // The view depth, for the sky fog and the distance haze
     v_depth = gl_Position.w;
 }
