@@ -5,6 +5,7 @@
 #include <mln/renderer/renderer.hpp>
 #include <mln/renderer/render_source_observer.hpp>
 #include <mln/renderer/render_light.hpp>
+#include <mln/renderer/render_sky.hpp>
 #include <mln/renderer/texture_pool.hpp>
 #include <mln/style/image.hpp>
 #include <mln/style/source.hpp>
@@ -175,6 +176,7 @@ public:
     RenderSource* getRenderSource(const std::string& id) const;
 
     RenderTerrain* getRenderTerrain() const { return renderTerrain.get(); }
+    RenderSky* getRenderSky() const { return renderSky.get(); }
 
     gfx::RenderingStats::FrameRenderedFeaturesMap&& moveFrameRenderedFeatures() {
         return std::move(frameRenderedFeatures);
@@ -237,6 +239,7 @@ private:
     std::unordered_map<std::string, std::unique_ptr<RenderLayer>> renderLayers;
     RenderLight renderLight;
     std::unique_ptr<RenderTerrain> renderTerrain;
+    std::unique_ptr<RenderSky> renderSky;
     // The terrain source a warning was logged for, so it is not logged again every frame.
     std::string unusableTerrainSource;
 

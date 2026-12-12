@@ -264,6 +264,28 @@ std::unique_ptr<RenderTree> RenderOrchestrator::createRenderTree(
         renderLight.evaluate(evaluationParameters);
     }
 
+    // Update the sky: made, replaced and dropped as the style's sky is.
+    if (updateParameters->sky) {
+        const bool skyAdded = !renderSky;
+        const bool skyChanged = skyAdded || renderSky->impl != *updateParameters->sky;
+        if (skyAdded) {
+            renderSky = std::make_unique<RenderSky>(*updateParameters->sky);
+        } else if (skyChanged) {
+            renderSky->impl = *updateParameters->sky;
+        }
+        if (skyChanged) {
+            renderSky->transition(transitionParameters);
+        }
+        if (skyChanged || zoomChanged || globalStateChanged || renderSky->hasTransition()) {
+            renderSky->evaluate(evaluationParameters);
+        }
+    } else if (renderSky) {
+        UniqueChangeRequestVec skyChanges;
+        renderSky->deactivate(skyChanges);
+        addChanges(skyChanges);
+        renderSky.reset();
+    }
+
     // Update terrain. The per-frame drawable/DEM update happens later in
     // updateRenderTree once the render sources have been updated; here we only
     // (re)create or drop the RenderTerrain to match the style.
@@ -1103,7 +1125,7 @@ RenderSource* RenderOrchestrator::getRenderSource(const std::string& id) const {
 }
 
 bool RenderOrchestrator::hasTransitions(TimePoint timePoint) const {
-    if (renderLight.hasTransition()) {
+    if (renderLight.hasTransition() || (renderSky && renderSky->hasTransition())) {
         return true;
     }
 
@@ -1302,6 +1324,10 @@ void RenderOrchestrator::updateLayers(gfx::ShaderRegistry& shaders,
             }
             renderLayer.stats.renderedFeatures.clear();
         }
+    }
+
+    if (renderSky) {
+        renderSky->update(shaders, context, state, updateParameters->pixelRatio, changes);
     }
 
     // Update terrain if enabled

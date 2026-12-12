@@ -207,6 +207,8 @@ public:
     float getFieldOfView() const;
     void setFieldOfView(double);
     float getCameraToCenterDistance() const;
+    /// The far plane's distance from the camera, in pixels: where the ground ends (getProjMatrix).
+    double getFarZ() const;
     double getPitch() const;
     void setPitch(double);
     double getRoll() const;

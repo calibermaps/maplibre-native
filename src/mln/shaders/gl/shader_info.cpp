@@ -572,6 +572,17 @@ const std::vector<TextureInfo> TerrainShaderInfo::textures = {
     TextureInfo{"u_map", idTerrainMapTexture},
 };
 
+// Sky
+using SkyShaderInfo = ShaderInfo<BuiltIn::SkyShader, gfx::Backend::Type::OpenGL>;
+
+const std::vector<UniformBlockInfo> SkyShaderInfo::uniformBlocks = {
+    UniformBlockInfo{"SkyPropsUBO", idSkyPropsUBO},
+};
+const std::vector<AttributeInfo> SkyShaderInfo::attributes = {
+    AttributeInfo{"a_pos", idSkyPosVertexAttribute},
+};
+const std::vector<TextureInfo> SkyShaderInfo::textures = {};
+
 // Terrain Depth
 using TerrainDepthShaderInfo = ShaderInfo<BuiltIn::TerrainDepthShader, gfx::Backend::Type::OpenGL>;
 

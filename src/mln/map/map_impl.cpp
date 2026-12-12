@@ -182,6 +182,7 @@ void Map::Impl::onUpdate() {
                                .spriteLoaded = style->impl->areSpritesLoaded(),
                                .transitionOptions = style->impl->getTransitionOptions(),
                                .light = style->impl->getLight()->impl,
+                               .sky = style->impl->getSkyImpl(),
                                .terrain = terrainImpl,
                                .images = style->impl->getImageImpls(),
                                .sources = style->impl->getSourceImpls(),
