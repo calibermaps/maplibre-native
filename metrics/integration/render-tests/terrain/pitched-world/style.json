@@ -1,7 +1,10 @@
 {
   "version": 8,
   "metadata": {
-    "test": {},
+    "test": {
+      "centerClampedToGround": true,
+      "operations": [["setTileLodMode", "adaptive"], ["wait"]]
+    },
     "description": "Tests that globe's terrain meshes with poles are not used under mercator projection."
   },
   "sky": {
