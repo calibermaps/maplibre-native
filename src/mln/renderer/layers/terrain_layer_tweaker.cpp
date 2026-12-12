@@ -44,18 +44,25 @@ void TerrainLayerTweaker::execute(LayerGroupBase& layerGroup, const PaintParamet
     const float elevationOffset = static_cast<float>(util::M2PI * util::EARTH_RADIUS_M / std::pow(2.0, zoom) / 5.0);
 
     const RenderTerrain::Haze haze = terrain->getHaze(parameters.state);
+    const sky::Fog fog = terrain->getFog(parameters.state);
 
     // Populate layer-level UBO with terrain properties
     auto& layerUniforms = layerGroup.mutableUniformBuffers();
-    const TerrainEvaluatedPropsUBO propsUBO = {.unpack = terrain->getDEMUnpackVector(),
-                                               .exaggeration = exaggeration,
-                                               .elevation_offset = elevationOffset,
-                                               .pad1 = 0.0f,
-                                               .pad2 = 0.0f,
-                                               .haze_color = {haze.color.r, haze.color.g, haze.color.b, haze.color.a},
-                                               .haze_ramp = haze.ramp,
-                                               .pad3 = 0.0f,
-                                               .pad4 = 0.0f};
+    const TerrainEvaluatedPropsUBO propsUBO = {
+        .unpack = terrain->getDEMUnpackVector(),
+        .exaggeration = exaggeration,
+        .elevation_offset = elevationOffset,
+        .fog_ground_blend = fog.groundBlend,
+        .horizon_fog_blend = fog.horizonFogBlend,
+        .haze_color = {haze.color.r, haze.color.g, haze.color.b, haze.color.a},
+        .haze_ramp = haze.ramp,
+        .fog_ramp = fog.ramp,
+        .fog_color = {fog.fogColor.r, fog.fogColor.g, fog.fogColor.b, fog.fogColor.a},
+        .horizon_color = {fog.horizonColor.r, fog.horizonColor.g, fog.horizonColor.b, fog.horizonColor.a},
+        .fog_opacity = fog.opacity,
+        .pad1 = 0.0f,
+        .pad2 = 0.0f,
+        .pad3 = 0.0f};
     layerUniforms.createOrUpdate(idTerrainEvaluatedPropsUBO, &propsUBO, context);
 
 #if MLN_UBO_CONSOLIDATION

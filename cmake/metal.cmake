@@ -91,6 +91,7 @@ list(APPEND
         ${PROJECT_SOURCE_DIR}/src/mln/shaders/mtl/symbol.cpp
         ${PROJECT_SOURCE_DIR}/src/mln/shaders/mtl/terrain.cpp
         ${PROJECT_SOURCE_DIR}/src/mln/shaders/mtl/terrain_depth.cpp
+        ${PROJECT_SOURCE_DIR}/src/mln/shaders/mtl/sky.cpp
         ${PROJECT_SOURCE_DIR}/src/mln/shaders/mtl/widevector.cpp
         ${PROJECT_SOURCE_DIR}/src/mln/style/layers/mtl/custom_layer_render_parameters.cpp
 )

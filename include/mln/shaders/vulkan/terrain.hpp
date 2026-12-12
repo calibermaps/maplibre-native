@@ -45,12 +45,17 @@ layout(set = LAYER_SET_INDEX, binding = idTerrainEvaluatedPropsUBO) uniform Terr
     vec4 unpack;
     float exaggeration;
     float elevation_offset;
-    float pad1;
-    float pad2;
+    float fog_ground_blend;
+    float horizon_fog_blend;
     vec4 haze_color; // premultiplied; clear when there is no haze
     vec2 haze_ramp; // haze = clamp(x - y / view depth, 0, 1)^2
+    vec2 fog_ramp; // sky fog depth = x - y / view depth
+    vec4 fog_color; // premultiplied
+    vec4 horizon_color; // premultiplied
+    float fog_opacity; // 0 is no sky fog
+    float pad1;
+    float pad2;
     float pad3;
-    float pad4;
 } props;
 
 layout(set = DRAWABLE_IMAGE_SET_INDEX, binding = 0) uniform sampler2D dem_sampler;
@@ -82,7 +87,7 @@ void main() {
                       (pos.y == 8192.0 && (edges & 4) == 0) || (pos.x == 0.0 && (edges & 8) == 0);
     const float ele_delta = (in_position.z == 1 && !bare) ? props.elevation_offset : 0.0;
     gl_Position = drawable.matrix * vec4(pos.x, pos.y, frag_elevation - ele_delta, 1.0);
-    frag_depth = gl_Position.w; // view depth, for the distance haze
+    frag_depth = gl_Position.w; // view depth, for the sky fog and the distance haze
     applySurfaceTransform();
 }
 )";
@@ -98,12 +103,17 @@ layout(set = LAYER_SET_INDEX, binding = idTerrainEvaluatedPropsUBO) uniform Terr
     vec4 unpack;
     float exaggeration;
     float elevation_offset;
-    float pad1;
-    float pad2;
+    float fog_ground_blend;
+    float horizon_fog_blend;
     vec4 haze_color; // premultiplied; clear when there is no haze
     vec2 haze_ramp; // haze = clamp(x - y / view depth, 0, 1)^2
+    vec2 fog_ramp; // sky fog depth = x - y / view depth
+    vec4 fog_color; // premultiplied
+    vec4 horizon_color; // premultiplied
+    float fog_opacity; // 0 is no sky fog
+    float pad1;
+    float pad2;
     float pad3;
-    float pad4;
 } props;
 
 layout(set = DRAWABLE_IMAGE_SET_INDEX, binding = 1) uniform sampler2D map_sampler;
@@ -112,6 +122,19 @@ void main() {
     // Sample the map texture (render-to-texture output) for the surface color
     // Note: Y-coordinate is flipped (1.0 - y) to match OpenGL convention
     out_color = texture(map_sampler, vec2(frag_uv.x, 1.0 - frag_uv.y));
+
+    // The style sky's fog, as maplibre-gl-js's terrain.fragment.glsl has it: past fog-ground-blend the
+    // ground fades toward the fog color, which turns to the horizon color past horizon-fog-blend, all
+    // mixed in linear light. Ground past the fog's far plane (sky::fogPlanes) takes the full fog.
+    if (props.fog_opacity > 0.0) {
+        const float fog_depth = min(props.fog_ramp.x - props.fog_ramp.y / max(frag_depth, 1e-6), 1.0);
+        if (fog_depth > props.fog_ground_blend) {
+            const float blend_color = props.horizon_fog_blend < 1.0 ? smoothstep(props.horizon_fog_blend, 1.0, fog_depth) : 0.0;
+            const vec4 fog_horizon = mix(pow(props.fog_color, vec4(2.2)), pow(props.horizon_color, vec4(2.2)), blend_color);
+            const float factor = (fog_depth - props.fog_ground_blend) / (1.0 - props.fog_ground_blend);
+            out_color = pow(mix(pow(out_color, vec4(2.2)), fog_horizon, factor * factor * props.fog_opacity), vec4(1.0 / 2.2));
+        }
+    }
 
     // Distance haze: past where it begins the ground fades toward the haze color, as gl-js's terrain fog
     // does, to the full color (its alpha) where it ends (the ramp is TerrainLayerTweaker's). A zero

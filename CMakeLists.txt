@@ -650,6 +650,8 @@ list(APPEND SRC_FILES
     ${PROJECT_SOURCE_DIR}/src/mln/renderer/render_layer.hpp
     ${PROJECT_SOURCE_DIR}/src/mln/renderer/render_light.cpp
     ${PROJECT_SOURCE_DIR}/src/mln/renderer/render_light.hpp
+    ${PROJECT_SOURCE_DIR}/src/mln/renderer/render_sky.cpp
+    ${PROJECT_SOURCE_DIR}/src/mln/renderer/render_sky.hpp
     ${PROJECT_SOURCE_DIR}/src/mln/renderer/render_orchestrator.cpp
     ${PROJECT_SOURCE_DIR}/src/mln/renderer/render_orchestrator.hpp
     ${PROJECT_SOURCE_DIR}/src/mln/renderer/render_pass.hpp

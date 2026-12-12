@@ -40,15 +40,20 @@ struct alignas(16) TerrainEvaluatedPropsUBO {
     /*  0 */ float4 unpack; // DEM unpack vector for the source's encoding
     /* 16 */ float exaggeration;
     /* 20 */ float elevation_offset;
-    /* 24 */ float pad1;
-    /* 28 */ float pad2;
-    /* 32 */ float4 haze_color; // distance haze, premultiplied; clear when there is none
-    /* 48 */ float2 haze_ramp;  // haze = clamp(x - y / view depth, 0, 1)^2
-    /* 56 */ float pad3;
-    /* 60 */ float pad4;
-    /* 64 */
+    /* 24 */ float fog_ground_blend;
+    /* 28 */ float horizon_fog_blend;
+    /* 32 */ float4 haze_color;    // distance haze, premultiplied; clear when there is none
+    /* 48 */ float2 haze_ramp;     // haze = clamp(x - y / view depth, 0, 1)^2
+    /* 56 */ float2 fog_ramp;      // sky fog depth = x - y / view depth
+    /* 64 */ float4 fog_color;     // premultiplied
+    /* 80 */ float4 horizon_color; // premultiplied
+    /* 96 */ float fog_opacity;    // 0 is no sky fog
+    /* 100 */ float pad1;
+    /* 104 */ float pad2;
+    /* 108 */ float pad3;
+    /* 112 */
 };
-static_assert(sizeof(TerrainEvaluatedPropsUBO) == 64, "wrong size");
+static_assert(sizeof(TerrainEvaluatedPropsUBO) == 112, "wrong size");
 
 )";
 
@@ -73,7 +78,7 @@ struct FragmentStage {
     float4 position [[position, invariant]];
     float2 uv;
     float elevation;
-    float depth; // view depth, for the distance haze
+    float depth; // view depth, for the sky fog and the distance haze
 };
 
 FragmentStage vertex vertexMain(thread const VertexStage vertx [[stage_in]],
@@ -130,6 +135,19 @@ half4 fragment fragmentMain(FragmentStage in [[stage_in]],
     // be flipped here - sampling 1.0 - uv.y flips the draped map vertically (north/south
     // swapped about the view). Sample uv.y directly on Metal.
     float4 color = mapTexture.sample(mapSampler, float2(in.uv.x, in.uv.y));
+
+    // The style sky's fog, as maplibre-gl-js's terrain.fragment.glsl has it: past fog-ground-blend the
+    // ground fades toward the fog color, which turns to the horizon color past horizon-fog-blend, all
+    // mixed in linear light. Ground past the fog's far plane (sky::fogPlanes) takes the full fog.
+    if (props.fog_opacity > 0.0) {
+        const float fog_depth = min(props.fog_ramp.x - props.fog_ramp.y / max(in.depth, 1e-6), 1.0);
+        if (fog_depth > props.fog_ground_blend) {
+            const float blend_color = props.horizon_fog_blend < 1.0 ? smoothstep(props.horizon_fog_blend, 1.0, fog_depth) : 0.0;
+            const float4 fog_horizon = mix(pow(props.fog_color, float4(2.2)), pow(props.horizon_color, float4(2.2)), blend_color);
+            const float factor = (fog_depth - props.fog_ground_blend) / (1.0 - props.fog_ground_blend);
+            color = pow(mix(pow(color, float4(2.2)), fog_horizon, factor * factor * props.fog_opacity), float4(1.0 / 2.2));
+        }
+    }
 
     // Distance haze: past where it begins the ground fades toward the haze color, as gl-js's terrain fog
     // does, to the full color (its alpha) where it ends (the ramp is TerrainLayerTweaker's). A zero
