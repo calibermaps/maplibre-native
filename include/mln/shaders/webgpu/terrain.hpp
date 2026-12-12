@@ -41,12 +41,17 @@ struct TerrainEvaluatedPropsUBO {
     unpack: vec4<f32>,
     exaggeration: f32,
     elevation_offset: f32,
-    pad1: f32,
-    pad2: f32,
+    fog_ground_blend: f32,
+    horizon_fog_blend: f32,
     haze_color: vec4<f32>, // premultiplied; clear when there is no haze
     haze_ramp: vec2<f32>,  // haze = clamp(x - y / view depth, 0, 1)^2
+    fog_ramp: vec2<f32>,   // sky fog depth = x - y / view depth
+    fog_color: vec4<f32>,  // premultiplied
+    horizon_color: vec4<f32>, // premultiplied
+    fog_opacity: f32,      // 0 is no sky fog
+    pad1: f32,
+    pad2: f32,
     pad3: f32,
-    pad4: f32,
 };
 
 @group(0) @binding(1) var<uniform> globalIndex: GlobalIndexUBO;
@@ -98,12 +103,17 @@ struct TerrainEvaluatedPropsUBO {
     unpack: vec4<f32>,
     exaggeration: f32,
     elevation_offset: f32,
-    pad1: f32,
-    pad2: f32,
+    fog_ground_blend: f32,
+    horizon_fog_blend: f32,
     haze_color: vec4<f32>, // premultiplied; clear when there is no haze
     haze_ramp: vec2<f32>,  // haze = clamp(x - y / view depth, 0, 1)^2
+    fog_ramp: vec2<f32>,   // sky fog depth = x - y / view depth
+    fog_color: vec4<f32>,  // premultiplied
+    horizon_color: vec4<f32>, // premultiplied
+    fog_opacity: f32,      // 0 is no sky fog
+    pad1: f32,
+    pad2: f32,
     pad3: f32,
-    pad4: f32,
 };
 
 @group(0) @binding(4) var<uniform> props: TerrainEvaluatedPropsUBO;
@@ -118,13 +128,27 @@ fn main(in: FragmentInput) -> @location(0) vec4<f32> {
     // turns the draped map upside down about each mesh tile.
     let color = textureSample(map_texture, texture_sampler, in.uv);
 
+    // The style sky's fog, as maplibre-gl-js's terrain.fragment.glsl has it: past fog-ground-blend the
+    // ground fades toward the fog color, which turns to the horizon color past horizon-fog-blend, all
+    // mixed in linear light. Ground past the fog's far plane (sky::fogPlanes) takes the full fog.
+    var ground = color;
+    if (props.fog_opacity > 0.0) {
+        let fog_depth = min(props.fog_ramp.x - props.fog_ramp.y / max(in.depth, 1e-6), 1.0);
+        if (fog_depth > props.fog_ground_blend) {
+            let blend_color = select(0.0, smoothstep(props.horizon_fog_blend, 1.0, fog_depth), props.horizon_fog_blend < 1.0);
+            let fog_horizon = mix(pow(props.fog_color, vec4<f32>(2.2)), pow(props.horizon_color, vec4<f32>(2.2)), blend_color);
+            let factor = (fog_depth - props.fog_ground_blend) / (1.0 - props.fog_ground_blend);
+            ground = pow(mix(pow(ground, vec4<f32>(2.2)), fog_horizon, factor * factor * props.fog_opacity), vec4<f32>(1.0 / 2.2));
+        }
+    }
+
     // Distance haze: past where it begins the ground fades toward the haze color, as gl-js's terrain fog
     // does, to the full color (its alpha) where it ends (the ramp is TerrainLayerTweaker's). A zero
     // ramp leaves the drape as it is.
     var haze = clamp(props.haze_ramp.x - props.haze_ramp.y / max(in.depth, 1e-6), 0.0, 1.0);
     haze = haze * haze;
-    return vec4<f32>(color.rgb * (1.0 - props.haze_color.a * haze) + props.haze_color.rgb * (color.a * haze),
-                     color.a);
+    return vec4<f32>(ground.rgb * (1.0 - props.haze_color.a * haze) + props.haze_color.rgb * (ground.a * haze),
+                     ground.a);
 }
 )";
 };

@@ -27,6 +27,7 @@ MLN_PUBLIC_GENERATED_STYLE_HEADERS = [
     "include/mln/style/layers/background_layer.hpp",
     "include/mln/style/layers/location_indicator_layer.hpp",
     "include/mln/style/light.hpp",
+    "include/mln/style/sky.hpp",
 ]
 
 MLN_PRIVATE_GENERATED_STYLE_HEADERS = [
@@ -113,6 +114,7 @@ MLN_GENERATED_OPENGL_SHADER_HEADERS = [
     "include/mln/shaders/gl/symbol_text_and_icon.hpp",
     "include/mln/shaders/gl/terrain.hpp",
     "include/mln/shaders/gl/terrain_depth.hpp",
+    "include/mln/shaders/gl/sky.hpp",
     "include/mln/shaders/gl/wide_vector.hpp",
     "include/mln/shaders/gl/prelude.hpp",
 ]
@@ -271,6 +273,8 @@ MLN_CORE_SOURCE = [
     "src/mln/renderer/render_layer.hpp",
     "src/mln/renderer/render_light.cpp",
     "src/mln/renderer/render_light.hpp",
+    "src/mln/renderer/render_sky.cpp",
+    "src/mln/renderer/render_sky.hpp",
     "src/mln/renderer/render_orchestrator.cpp",
     "src/mln/renderer/render_orchestrator.hpp",
     "src/mln/renderer/render_pass.hpp",
@@ -356,6 +360,7 @@ MLN_CORE_SOURCE = [
     "src/mln/style/conversion/json.hpp",
     "src/mln/style/conversion/layer.cpp",
     "src/mln/style/conversion/light.cpp",
+    "src/mln/style/conversion/sky.cpp",
     "src/mln/style/conversion/terrain.cpp",
     "src/mln/style/conversion/position.cpp",
     "src/mln/style/conversion/property_value.cpp",
@@ -452,6 +457,9 @@ MLN_CORE_SOURCE = [
     "src/mln/style/light_impl.cpp",
     "src/mln/style/light_impl.hpp",
     "src/mln/style/light_observer.hpp",
+    "src/mln/style/sky.cpp",
+    "src/mln/style/sky_impl.hpp",
+    "src/mln/style/sky_observer.hpp",
     "src/mln/style/observer.hpp",
     "src/mln/style/paint_property.hpp",
     "src/mln/style/parser.cpp",
@@ -749,6 +757,7 @@ MLN_CORE_HEADERS = [
     "include/mln/style/conversion/get_json_type.hpp",
     "include/mln/style/conversion/layer.hpp",
     "include/mln/style/conversion/light.hpp",
+    "include/mln/style/conversion/sky.hpp",
     "include/mln/style/conversion/terrain.hpp",
     "include/mln/style/conversion/position.hpp",
     "include/mln/style/conversion/property_value.hpp",
@@ -1047,6 +1056,7 @@ MLN_DRAWABLES_HEADERS = [
     "include/mln/shaders/location_indicator_ubo.hpp",
     "include/mln/shaders/raster_layer_ubo.hpp",
     "include/mln/shaders/terrain_layer_ubo.hpp",
+    "include/mln/shaders/sky_layer_ubo.hpp",
     "include/mln/shaders/shader_defines.hpp",
     "include/mln/shaders/shader_program_base.hpp",
     "include/mln/shaders/symbol_layer_ubo.hpp",
@@ -1126,6 +1136,7 @@ MLN_DRAWABLES_MTL_SOURCE = [
     "src/mln/shaders/mtl/raster.cpp",
     "src/mln/shaders/mtl/terrain.cpp",
     "src/mln/shaders/mtl/terrain_depth.cpp",
+    "src/mln/shaders/mtl/sky.cpp",
     "src/mln/shaders/mtl/symbol.cpp",
     "src/mln/shaders/mtl/widevector.cpp",
     "src/mln/style/layers/mtl/custom_layer_render_parameters.cpp",
@@ -1169,6 +1180,7 @@ MLN_DRAWABLES_MTL_HEADERS = [
     "include/mln/shaders/mtl/raster.hpp",
     "include/mln/shaders/mtl/terrain.hpp",
     "include/mln/shaders/mtl/terrain_depth.hpp",
+    "include/mln/shaders/mtl/sky.hpp",
     "include/mln/shaders/mtl/shader_group.hpp",
     "include/mln/shaders/mtl/shader_program.hpp",
     "include/mln/shaders/mtl/symbol.hpp",
@@ -1217,6 +1229,7 @@ MLN_DRAWABLES_WEBGPU_SOURCE = [
     "src/mln/shaders/webgpu/symbol.cpp",
     "src/mln/shaders/webgpu/terrain.cpp",
     "src/mln/shaders/webgpu/terrain_depth.cpp",
+    "src/mln/shaders/webgpu/sky.cpp",
     "src/mln/shaders/webgpu/widevector.cpp",
 ]
 
@@ -1263,6 +1276,7 @@ MLN_DRAWABLES_WEBGPU_HEADERS = [
     "include/mln/shaders/webgpu/symbol.hpp",
     "include/mln/shaders/webgpu/terrain.hpp",
     "include/mln/shaders/webgpu/terrain_depth.hpp",
+    "include/mln/shaders/webgpu/sky.hpp",
     "include/mln/shaders/webgpu/wgsl_preprocessor.hpp",
     "include/mln/shaders/webgpu/widevector.hpp",
 ]

@@ -6,12 +6,17 @@ layout (std140) uniform TerrainEvaluatedPropsUBO {
     highp vec4 u_unpack;
     highp float u_exaggeration;
     highp float u_elevation_offset;
-    lowp float props_pad1;
-    lowp float props_pad2;
+    highp float u_fog_ground_blend;
+    highp float u_horizon_fog_blend;
     highp vec4 u_haze_color; // premultiplied; clear when there is no haze
     highp vec2 u_haze_ramp; // haze = clamp(x - y / view depth, 0, 1)^2
+    highp vec2 u_fog_ramp; // sky fog depth = x - y / view depth
+    highp vec4 u_fog_color; // premultiplied
+    highp vec4 u_horizon_color; // premultiplied
+    highp float u_fog_opacity; // 0 is no sky fog
+    lowp float props_pad1;
+    lowp float props_pad2;
     lowp float props_pad3;
-    lowp float props_pad4;
 };
 
 uniform sampler2D u_map;
@@ -20,6 +25,19 @@ void main() {
     // Sample the map texture (render-to-texture output) for the surface color
     // Note: Y-coordinate is flipped (1.0 - y) to match OpenGL convention
     fragColor = texture(u_map, vec2(v_uv.x, 1.0 - v_uv.y));
+
+    // The style sky's fog, as maplibre-gl-js's terrain.fragment.glsl has it: past fog-ground-blend the
+    // ground fades toward the fog color, which turns to the horizon color past horizon-fog-blend, all
+    // mixed in linear light. Ground past the fog's far plane (sky::fogPlanes) takes the full fog.
+    if (u_fog_opacity > 0.0) {
+        highp float fog_depth = min(u_fog_ramp.x - u_fog_ramp.y / max(v_depth, 1e-6), 1.0);
+        if (fog_depth > u_fog_ground_blend) {
+            highp float blend_color = u_horizon_fog_blend < 1.0 ? smoothstep(u_horizon_fog_blend, 1.0, fog_depth) : 0.0;
+            highp vec4 fog_horizon = mix(pow(u_fog_color, vec4(2.2)), pow(u_horizon_color, vec4(2.2)), blend_color);
+            highp float factor = (fog_depth - u_fog_ground_blend) / (1.0 - u_fog_ground_blend);
+            fragColor = pow(mix(pow(fragColor, vec4(2.2)), fog_horizon, factor * factor * u_fog_opacity), vec4(1.0 / 2.2));
+        }
+    }
 
     // Distance haze: past where it begins the ground fades toward the haze color, as gl-js's terrain fog
     // does, to the full color (its alpha) where it ends (the ramp is TerrainLayerTweaker's). A zero

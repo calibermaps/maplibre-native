@@ -139,6 +139,11 @@ enum {
 };
 
 enum {
+    idSkyPropsUBO = getEnumValue(drawableReservedUBOCount, layerUBOStartId),
+    skyUBOCount
+};
+
+enum {
     idHillshadeEvaluatedPropsUBO = getEnumValue(hillshadeLayerSSBOCount, layerUBOStartId),
     hillshadeLayerUBOCount
 };
@@ -297,6 +302,7 @@ static constexpr uint32_t maxUBOCountPerShader = std::max({static_cast<uint32_t>
                                                            static_cast<uint32_t>(fillUBOCount),
                                                            static_cast<uint32_t>(fillExtrusionUBOCount),
                                                            static_cast<uint32_t>(heatmapTextureUBOCount),
+                                                           static_cast<uint32_t>(skyUBOCount),
                                                            static_cast<uint32_t>(heatmapUBOCount),
                                                            static_cast<uint32_t>(hillshadePrepareUBOCount),
                                                            static_cast<uint32_t>(hillshadeUBOCount),
@@ -585,6 +591,11 @@ enum {
 };
 
 enum {
+    idSkyPosVertexAttribute,
+    skyVertexAttributeCount
+};
+
+enum {
     idWideVectorScreenPos,
     idWideVectorColor,
     idWideVectorIndex,
@@ -620,6 +631,7 @@ static constexpr uint32_t maxAttributeCountPerShader = std::max({
     static_cast<uint32_t>(rasterVertexAttributeCount),
     static_cast<uint32_t>(symbolAttributeCount),
     static_cast<uint32_t>(terrainVertexAttributeCount),
+    static_cast<uint32_t>(skyVertexAttributeCount),
     static_cast<uint32_t>(wideVectorAttributeCount),
     static_cast<uint32_t>(wideVectorInstanceAttributeCount),
 });

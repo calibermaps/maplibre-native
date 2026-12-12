@@ -2001,6 +2001,10 @@ gfx::Texture2D* RenderTerrain::getDrawnDepthTexture(gfx::Context& context, const
     return texture && texture->getSize() == size ? texture.get() : nullptr;
 }
 
+sky::Fog RenderTerrain::getFog(const TransformState& state) const {
+    return sky ? sky::fog(*sky, state) : sky::Fog{};
+}
+
 RenderTerrain::Haze RenderTerrain::getHaze(const TransformState& state) const {
     // Distance haze (Map::setTerrainHaze), as maplibre-gl-js's terrain fog with fog-ground-blend 0.5, its
     // near plane at n, the camera-to-center distance, and its far plane where the haze is to be full,
@@ -2477,12 +2481,17 @@ void RenderTerrain::updateInstancedDepthUBO(PaintParameters& parameters) {
     const shaders::TerrainEvaluatedPropsUBO propsUBO = {.unpack = getDEMUnpackVector(),
                                                         .exaggeration = getExaggeration(),
                                                         .elevation_offset = elevationOffset,
-                                                        .pad1 = 0.0f,
-                                                        .pad2 = 0.0f,
+                                                        .fog_ground_blend = 1.0f,
+                                                        .horizon_fog_blend = 1.0f,
                                                         .haze_color = {0.0f, 0.0f, 0.0f, 0.0f},
                                                         .haze_ramp = {0.0f, 0.0f},
-                                                        .pad3 = 0.0f,
-                                                        .pad4 = 0.0f};
+                                                        .fog_ramp = {0.0f, 0.0f},
+                                                        .fog_color = {0.0f, 0.0f, 0.0f, 0.0f},
+                                                        .horizon_color = {0.0f, 0.0f, 0.0f, 0.0f},
+                                                        .fog_opacity = 0.0f,
+                                                        .pad1 = 0.0f,
+                                                        .pad2 = 0.0f,
+                                                        .pad3 = 0.0f};
 
     depthLg->visitDrawables([&](gfx::Drawable& drawable) {
         // The drawable's name ends in its chunk index (see rebuildInstancedDepthDrawable).
