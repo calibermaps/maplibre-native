@@ -31,6 +31,7 @@
 #include <vector>
 #include <cstdint>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace mln {
 
@@ -342,6 +343,10 @@ public:
     /// The map side's copy of the terrain heights, as of the last updateElevationIndex; null while
     /// terrain is off or no DEM tile is loaded.
     const std::shared_ptr<const TerrainElevationIndex>& getElevationIndex() const { return elevationIndex; }
+
+    /// Whether this frame drew the mesh without DEM tiles that arrived because the elevation under the
+    /// eye stands above it: the map lifts the camera first, and the next frame draws them.
+    bool heldGroundUnderTheEye() const { return eyeGroundHeld; }
 
     /// Zoom levels of already-loaded DEM ancestors kept above the cover
     /// (TileParameters::retainAncestorLevels). The cover follows the declared maxzoom (16 with
@@ -716,6 +721,11 @@ private:
     std::unordered_map<UnwrappedTileID, ElevationGridCopy> elevationGrids;
     /// The tiles of the last mesh cover update() drew, whose ground elevationIndex answers
     std::vector<UnwrappedTileID> drawnMeshTiles;
+    /// What each of them is drawn on this frame
+    std::unordered_map<UnwrappedTileID, TerrainElevationIndex::DrawnGround> drawnGround;
+    /// Loaded DEM tiles this frame draws as if still on their way (update)
+    std::unordered_set<UnwrappedTileID> heldDEMTiles;
+    bool eyeGroundHeld = false;
     std::shared_ptr<const TerrainElevationIndex> elevationIndex;
 
 #if MLN_RENDER_BACKEND_OPENGL
@@ -785,6 +795,8 @@ private:
         std::shared_ptr<gfx::Texture2D> texture;
         /// The texture's image, to tell when it changes
         std::vector<uint8_t> image;
+        /// Its heights for the map side (TerrainElevationIndex::DrawnGround)
+        std::shared_ptr<const TerrainElevationIndex::Grid> heights;
     };
     /// By mesh tile, for the tiles drawn on one
     std::unordered_map<UnwrappedTileID, GroundPlaceholder> groundPlaceholders;

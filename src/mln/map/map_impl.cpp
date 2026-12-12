@@ -207,7 +207,9 @@ void Map::Impl::onUpdate() {
                                .debugAboveGroundLog = debugAboveGroundLog,
                                .transitionTargetCenter = centerClampedToGround && !transitionIsFling
                                                              ? transform.getTransitionTargetCenter()
-                                                             : std::nullopt};
+                                                             : std::nullopt,
+                               .cameraKeptAboveGround = centerClampedToGround && mode == MapMode::Continuous,
+                               .cameraPlacedOn = terrainElevationIndex};
 
     rendererFrontend.update(std::make_shared<UpdateParameters>(std::move(params)));
 }
@@ -410,7 +412,9 @@ void Map::Impl::keepEyeAboveGround() {
     if (!eye) {
         return;
     }
-    const auto ground = terrainElevationIndex->getElevation(eye->location);
+    // The ground drawn there, or the DEM tile that has arrived for it if that stands higher: the renderer
+    // draws the new tile under the eye only once the camera is above it (RenderTerrain::update).
+    const auto ground = terrainElevationIndex->getElevationAhead(eye->location);
     if (!ground || eye->altitude >= *ground + eyeClearanceMeters) {
         return;
     }
@@ -586,10 +590,20 @@ void Map::Impl::settleCenterAwaitingSeaLevel() {
 void Map::Impl::onTerrainElevationIndexChanged(std::shared_ptr<const TerrainElevationIndex> index) {
     const double lowestBefore = lowestDrawnGround();
     terrainElevationIndex = std::move(index);
-    // The far plane reaches down to the new lowest ground in the next frame
-    if (lowestDrawnGround() != lowestBefore) {
+    // The far plane reaches down to the new lowest ground in the next frame, and a camera under ground
+    // that has just arrived under the eye goes over it before that frame (keepEyeAboveGround)
+    if (lowestDrawnGround() != lowestBefore || eyeUnderGroundAhead()) {
         onUpdate();
     }
+}
+
+bool Map::Impl::eyeUnderGroundAhead() const {
+    if (!centerClampedToGround || !terrainElevationIndex || !style->impl->getTerrain()) {
+        return false;
+    }
+    const auto eye = transform.getState().getFreeCameraOptions().getLocation();
+    const auto ground = eye ? terrainElevationIndex->getElevationAhead(eye->location) : std::nullopt;
+    return ground && eye->altitude < *ground + eyeClearanceMeters;
 }
 
 double Map::Impl::lowestDrawnGround() const {
@@ -650,6 +664,12 @@ void Map::Impl::applyCenterClamp() {
         anchorPassesLeft = 0;
         centerSettledBesideACliff = false;
         target = std::max(*gestureHeldCenterAltitude, eyeClearCenterAltitude());
+        // Over ground whose elevation has not loaded, the height the eye clearance had lifted the camera
+        // to stays: the eye is above the ground drawn there (keepEyeAboveGround), and a height for
+        // ground left behind would take it down into it.
+        if (std::isnan(terrainEyeElevation)) {
+            target = std::max(target, transform.getState().getCenterAltitude());
+        }
     } else {
         if (std::isnan(terrainCenterElevation)) {
             // The eye's height can be reported before the center's: leave the camera until then.
