@@ -2,6 +2,8 @@
   "version": 8,
   "metadata": {
     "test": {
+      "centerClampedToGround": true,
+      "operations": [["setTileLodMode", "adaptive"], ["wait"]],
       "description": "Terrain with skirts disabled to avoid vertical artifacts when using transparent terrains.",
       "height": 512,
       "width": 512,

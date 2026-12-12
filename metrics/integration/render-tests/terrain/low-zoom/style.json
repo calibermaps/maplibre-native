@@ -2,6 +2,7 @@
   "version": 8,
   "metadata": {
     "test": {
+      "operations": [["setTileLodMode", "adaptive"], ["wait"]],
       "centerClampedToGround": true,
       "height": 256,
       "width": 256,
