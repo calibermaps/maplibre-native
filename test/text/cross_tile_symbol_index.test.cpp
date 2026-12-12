@@ -578,7 +578,7 @@ TEST(CrossTileSymbolLayerIndex, symbolHeightAnchorOnTerrain) {
         return result;
     };
     const auto inView =
-        [&](float heightOffset, style::SymbolHeightAnchorType anchor, std::optional<float> groundHeight) {
+        [&](float heightOffset, style::SymbolHeightAnchorType anchor, std::optional<float> groundHeight) -> bool {
             return labelsInView({heightOffset}, anchor, groundHeight).at(0);
         };
 
