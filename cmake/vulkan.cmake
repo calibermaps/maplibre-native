@@ -54,6 +54,7 @@ list(APPEND
         ${PROJECT_SOURCE_DIR}/include/mln/shaders/vulkan/symbol.hpp
         ${PROJECT_SOURCE_DIR}/include/mln/shaders/vulkan/terrain.hpp
         ${PROJECT_SOURCE_DIR}/include/mln/shaders/vulkan/terrain_depth.hpp
+        ${PROJECT_SOURCE_DIR}/include/mln/shaders/vulkan/sky.hpp
         ${PROJECT_SOURCE_DIR}/include/mln/shaders/vulkan/widevector.hpp
 )
 
@@ -100,5 +101,6 @@ list(APPEND
         ${PROJECT_SOURCE_DIR}/src/mln/shaders/vulkan/symbol.cpp
         ${PROJECT_SOURCE_DIR}/src/mln/shaders/vulkan/terrain.cpp
         ${PROJECT_SOURCE_DIR}/src/mln/shaders/vulkan/terrain_depth.cpp
+        ${PROJECT_SOURCE_DIR}/src/mln/shaders/vulkan/sky.cpp
         ${PROJECT_SOURCE_DIR}/src/mln/shaders/vulkan/widevector.cpp
 )
