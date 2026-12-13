@@ -4,6 +4,7 @@
 #include <mln/util/geo.hpp>
 #include <mln/util/geometry.hpp>
 
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -31,6 +32,8 @@ public:
     /// a pixel of the tile's edge. `get` takes DEM pixel coordinates, -1 to `dim`.
     struct Grid {
         explicit Grid(const DEMData&);
+        /// `heights` as the member below, `dim + 2` square
+        Grid(int32_t dim, std::vector<float> heights);
 
         int32_t dim;
         std::vector<float> heights;
@@ -49,22 +52,54 @@ public:
         std::shared_ptr<const Grid> grid;
     };
 
+    /// What a mesh tile is drawn on this frame: a loaded DEM tile (its own or an ancestor), or the
+    /// placeholder surface of a tile with no elevation yet, a grid covering the mesh tile itself.
+    struct DrawnGround {
+        std::optional<UnwrappedTileID> dem;
+        std::shared_ptr<const Grid> placeholder;
+        bool operator==(const DrawnGround&) const = default;
+    };
+
     /// Cells a side of the terrain mesh drawn for every mesh tile (RenderTerrain::MESH_SIZE)
     static constexpr int32_t meshCells = 128;
 
+    /// The ground at five points along each edge of a mesh tile drawn on a placeholder, corners
+    /// included, [x][y] from the north-west corner in quarters of the tile; the middle points are unused
+    using EdgeHeights = std::array<std::array<float, 5>, 5>;
+    /// The placeholder surface at (u, v) across the tile (0 to 1, and past them for the border): the
+    /// Coons patch of the edges, each linear between its five points and carried on past its ends
+    static double placeholderHeight(const EdgeHeights& edges, double u, double v);
+
     /// `meshTiles`: the tiles the terrain mesh is drawn for, whose ground getElevation answers.
-    TerrainElevationIndex(std::vector<Tile> tiles, float exaggeration, std::vector<UnwrappedTileID> meshTiles = {});
+    /// `drawn`: what each of them is drawn on, where known; a mesh tile without an entry is taken to
+    /// be drawn on the deepest loaded DEM tile no deeper than it.
+    TerrainElevationIndex(std::vector<Tile> tiles,
+                          float exaggeration,
+                          std::vector<UnwrappedTileID> meshTiles = {},
+                          std::unordered_map<UnwrappedTileID, DrawnGround> drawn = {});
     // The zoom levels point into `tiles`
     TerrainElevationIndex(const TerrainElevationIndex&) = delete;
     TerrainElevationIndex& operator=(const TerrainElevationIndex&) = delete;
 
     /// Exaggerated terrain height in metres at `latLng`: the height of the ground the terrain mesh
-    /// draws there, where a mesh tile covers it. The mesh has a vertex at the corners of its cells,
-    /// with the height of the DEM there, and is linear between them, so it can stand meters off the
-    /// DEM between its vertices, and a camera set on the DEM's height can be under the drawn ground.
-    /// Elsewhere, sampled from the deepest DEM tile that covers it, as
-    /// RenderTerrain::getElevationForLatLng. Nullopt where no DEM tile is loaded.
+    /// draws there on the deepest loaded DEM tile no deeper than its mesh tile, where a mesh tile
+    /// covers it. The mesh has a vertex at the corners of its cells, with the height of the DEM there,
+    /// and is linear between them, so it can stand meters off the DEM between its vertices, and a
+    /// camera set on the DEM's height can be under the drawn ground. Elsewhere, sampled from the
+    /// deepest DEM tile that covers it, as RenderTerrain::getElevationForLatLng. Nullopt where no DEM
+    /// tile is loaded, also where the mesh draws a placeholder.
     std::optional<double> getElevation(const LatLng& latLng) const;
+    /// The ground each mesh tile is drawn on this frame, which can be an ancestor it is still on or a
+    /// placeholder where no elevation has loaded: for keeping the camera above the drawn ground.
+    std::optional<double> getDrawnElevation(const LatLng& latLng) const;
+    bool hasTile(const UnwrappedTileID& id) const { return findExactTile(id) != nullptr; }
+    /// The higher of getDrawnElevation and the ground the mesh draws at `latLng` once it takes the deepest
+    /// loaded DEM tile: a mesh tile still drawn on a placeholder or an ancestor takes it in a later
+    /// frame, so a camera kept above this is above the ground of this frame and of that one. Where
+    /// neither is known, the placeholder a mesh tile of the deepest drawn zoom would stand on there,
+    /// from the loaded ground around it: the ground under a moving eye is often drawn first in the
+    /// frame the eye reaches it.
+    std::optional<double> getElevationAhead(const LatLng& latLng) const;
 
     float getExaggeration() const { return exaggeration; }
     /// Exaggerated height in metres of the highest point in any of the tiles; where the terrain
@@ -76,6 +111,7 @@ public:
     std::optional<double> getLowestDrawnElevation() const { return lowestDrawnElevation; }
     const std::vector<Tile>& getTiles() const { return tiles; }
     const std::vector<UnwrappedTileID>& getMeshTiles() const { return meshTiles; }
+    const std::unordered_map<UnwrappedTileID, DrawnGround>& getDrawnGround() const { return drawn; }
 
 private:
     struct Level {
@@ -91,8 +127,15 @@ private:
     /// The deepest tile no deeper than `maxZoom` that covers `latLng`, and the location in its
     /// tile units (0 to 1 across it)
     const Tile* findTile(const LatLng& latLng, uint8_t maxZoom, Point<double>& inTile) const;
-    /// The drawn ground's height at `latLng`, unexaggerated, where a mesh tile covers it
-    std::optional<double> getMeshElevation(const LatLng& latLng) const;
+    /// The drawn ground's height at `latLng`, unexaggerated, where a mesh tile covers it; with
+    /// `asDrawn` false, the ground the mesh tile is drawn on once it takes the deepest loaded DEM tile.
+    /// A mesh tile on a placeholder answers it only with `placeholders`.
+    std::optional<double> getMeshElevation(const LatLng& latLng, bool asDrawn, bool placeholders) const;
+    /// The deepest loaded DEM's height at `latLng`, unexaggerated
+    std::optional<double> getDEMElevation(const LatLng& latLng) const;
+    /// The placeholder a mesh tile of the deepest drawn zoom would stand on at `latLng`, unexaggerated
+    std::optional<double> getPlaceholderElevation(const LatLng& latLng) const;
+    const Tile* findExactTile(const UnwrappedTileID&) const;
 
     static uint64_t key(int64_t x, int64_t y) {
         return (static_cast<uint64_t>(static_cast<uint32_t>(x)) << 32) | static_cast<uint32_t>(y);
@@ -102,6 +145,7 @@ private:
     /// Deepest zoom first, so the first hit is the finest data
     std::vector<Level> levels;
     std::vector<UnwrappedTileID> meshTiles;
+    std::unordered_map<UnwrappedTileID, DrawnGround> drawn;
     std::vector<MeshLevel> meshLevels;
     float exaggeration;
     double maxElevation = 0.0;

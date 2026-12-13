@@ -244,7 +244,7 @@ size_t RenderTerrain::meshTileCap(const size_t modeCap,
 }
 
 std::optional<uint8_t> RenderTerrain::sourceMinZoomReach() {
-    return sourcesEndBelowMinZoom ? std::optional<uint8_t>{2} : std::nullopt;
+    return sourcesEndBelowMinZoom ? std::optional<uint8_t>{0} : std::nullopt;
 }
 
 void RenderTerrain::setSourcesEndBelowMinZoomForTesting(bool end) {
@@ -931,6 +931,26 @@ void RenderTerrain::update(RenderOrchestrator& orchestrator,
         }
     }
 
+    // Elevation that arrives under the eye can stand above it: the camera was kept above the ground
+    // drawn there so far (a placeholder or an ancestor), and the map lifts it once it has the new
+    // heights. Until the map has placed the camera with them, the mesh is drawn as if those DEM tiles
+    // were still on their way. A frame that holds one asks for another, which the map's next update,
+    // with the camera placed on the new heights, draws.
+    heldDEMTiles.clear();
+    if (updateParameters && updateParameters->cameraKeptAboveGround) {
+        const auto& placedOn = updateParameters->cameraPlacedOn;
+        const auto eye = state.getFreeCameraOptions().getLocation();
+        const auto ground = eye ? getElevationForLatLng(eye->location) : std::nullopt;
+        if (ground && *ground >= eye->altitude) {
+            for (const auto& tile : loadedDEMTiles(demSource)) {
+                if (!placedOn || !placedOn->hasTile(tile.id)) {
+                    heldDEMTiles.insert(tile.id);
+                }
+            }
+        }
+    }
+    eyeGroundHeld = !heldDEMTiles.empty();
+
     // Create terrain drawables for each mesh tile
     for (const auto& unwrapped : meshTiles) {
         const OverscaledTileID tileID(unwrapped.canonical.z, unwrapped.wrap, unwrapped.canonical);
@@ -971,7 +991,8 @@ void RenderTerrain::update(RenderOrchestrator& orchestrator,
         // existing drawable is rebound, and the GL instanced-depth block reads its array layer.
         const UnwrappedTileID* demTileUsed = nullptr;
 
-        if (auto cached = demTextures.find(unwrapped); cached != demTextures.end()) {
+        if (auto cached = demTextures.find(unwrapped);
+            cached != demTextures.end() && !heldDEMTiles.contains(unwrapped)) {
             cached->second.lastUsed = demUpdateCounter;
             demTexture = cached->second.texture;
             demTier = 2;
@@ -982,7 +1003,7 @@ void RenderTerrain::update(RenderOrchestrator& orchestrator,
             DEMTextureEntry* ancestorEntry = nullptr;
             int bestZoom = -1;
             for (auto& [candidate, entry] : demTextures) {
-                if (candidate != unwrapped && unwrapped.isChildOf(candidate) &&
+                if (candidate != unwrapped && unwrapped.isChildOf(candidate) && !heldDEMTiles.contains(candidate) &&
                     std::cmp_greater(candidate.canonical.z, bestZoom)) {
                     bestZoom = candidate.canonical.z;
                     ancestorID = &candidate;
@@ -1076,6 +1097,32 @@ void RenderTerrain::update(RenderOrchestrator& orchestrator,
         }
     }
     updateGroundPlaceholders();
+
+    // What each mesh tile still waiting for its own DEM tile is drawn on, for the map's heights
+    // (updateElevationIndex); one on its own DEM tile is what the index takes a tile it is not told
+    // about to be on, so a loaded view hands nothing here
+    drawnGround.clear();
+    for (const auto& id : meshTiles) {
+        const auto built = tilesWithDrawables.find(OverscaledTileID(id.canonical.z, id.wrap, id.canonical));
+        if (built == tilesWithDrawables.end() || built->second.tier == 2) {
+            continue;
+        }
+        TerrainElevationIndex::DrawnGround ground;
+        if (built->second.tier == 0 || built->second.demZoom < 0) {
+            const auto placeholder = groundPlaceholders.find(id);
+            if (placeholder == groundPlaceholders.end() || !placeholder->second.heights) {
+                continue;
+            }
+            ground.placeholder = placeholder->second.heights;
+        } else {
+            const int levelsUp = id.canonical.z - built->second.demZoom;
+            const int64_t x = static_cast<int64_t>(id.wrap) * (int64_t{1} << id.canonical.z) + id.canonical.x;
+            ground.dem = UnwrappedTileID(static_cast<uint8_t>(built->second.demZoom),
+                                         x >> levelsUp,
+                                         static_cast<int64_t>(id.canonical.y) >> levelsUp);
+        }
+        drawnGround.emplace(id, std::move(ground));
+    }
 
     // Debug-only, off by default: gate the whole above-ground check (per-frame free-camera +
     // elevation sampling) on the flag so it costs nothing unless explicitly enabled.
@@ -1302,7 +1349,8 @@ bool RenderTerrain::updateElevationIndex() {
     const auto loaded = loadedDEMTiles(demSource);
     const float exaggeration = getExaggeration();
     bool changed = !elevationIndex || elevationIndex->getExaggeration() != exaggeration ||
-                   loaded.size() != elevationGrids.size() || elevationIndex->getMeshTiles() != drawnMeshTiles;
+                   loaded.size() != elevationGrids.size() || elevationIndex->getMeshTiles() != drawnMeshTiles ||
+                   elevationIndex->getDrawnGround() != drawnGround;
     if (!changed) {
         for (const auto& tile : loaded) {
             const auto found = elevationGrids.find(tile.id);
@@ -1339,7 +1387,8 @@ bool RenderTerrain::updateElevationIndex() {
         elevationIndex.reset();
         return hadIndex;
     }
-    elevationIndex = std::make_shared<const TerrainElevationIndex>(std::move(tiles), exaggeration, drawnMeshTiles);
+    elevationIndex = std::make_shared<const TerrainElevationIndex>(
+        std::move(tiles), exaggeration, drawnMeshTiles, drawnGround);
     return true;
 }
 
@@ -1676,9 +1725,7 @@ const std::shared_ptr<gfx::Texture2D>& RenderTerrain::getPlaceholderDEMTexture(g
 
 namespace {
 
-// The ground at five points along each edge of a tile, corners included, [x][y] from the north-west
-// corner in quarters of the tile; the middle points are unused
-using EdgeHeights = std::array<std::array<float, 5>, 5>;
+using EdgeHeights = TerrainElevationIndex::EdgeHeights;
 
 // The placeholder DEM image of a tile: placeholderGrid pixels a side behind the 2-texel border
 // get_elevation reads, so texel t holds the height at (t - 1.5) / placeholderGrid across the tile.
@@ -1686,31 +1733,13 @@ using EdgeHeights = std::array<std::array<float, 5>, 5>;
 // past its ends for the texels outside the tile, which get_elevation mixes in at the edges: it meets
 // every edge, and is flat when they are.
 PremultipliedImage placeholderImage(const EdgeHeights& edges, int grid, Tileset::RasterEncoding encoding) {
-    const auto along = [](const std::array<float, 5>& points, double t) {
-        const double s = t * 4.0;
-        const int k = std::min(static_cast<int>(s), 3);
-        return points[k] + (points[k + 1] - points[k]) * (s - k);
-    };
-    std::array<float, 5> north;
-    std::array<float, 5> south;
-    std::array<float, 5> west;
-    std::array<float, 5> east;
-    for (size_t k = 0; k < 5; ++k) {
-        north[k] = edges[k][0];
-        south[k] = edges[k][4];
-        west[k] = edges[0][k];
-        east[k] = edges[4][k];
-    }
     const auto size = static_cast<uint32_t>(grid + 4);
     PremultipliedImage image(Size{size, size});
     for (uint32_t ty = 0; ty < size; ++ty) {
         const double v = (ty - 1.5) / grid;
         for (uint32_t tx = 0; tx < size; ++tx) {
             const double u = (tx - 1.5) / grid;
-            const double height = (1 - v) * along(north, u) + v * along(south, u) + (1 - u) * along(west, v) +
-                                  u * along(east, v) -
-                                  ((1 - u) * (1 - v) * edges[0][0] + u * (1 - v) * edges[4][0] +
-                                   (1 - u) * v * edges[0][4] + u * v * edges[4][4]);
+            const double height = TerrainElevationIndex::placeholderHeight(edges, u, v);
             const auto texel = packHeight(height, encoding);
             uint8_t* px = image.data.get() + (ty * size + tx) * 4;
             std::copy(texel.begin(), texel.end(), px);
@@ -1771,6 +1800,9 @@ void RenderTerrain::updateGroundPlaceholders() {
     std::unordered_map<UnwrappedTileID, const DEMData*> loaded;
     int maxZoom = -1;
     for (const auto& tile : loadedDEMTiles(demSource)) {
+        if (heldDEMTiles.contains(tile.id)) {
+            continue; // not drawn yet (update)
+        }
         loaded.emplace(tile.id, tile.data);
         maxZoom = std::max(maxZoom, static_cast<int>(tile.id.canonical.z));
     }
@@ -1873,6 +1905,19 @@ void RenderTerrain::updateGroundPlaceholders() {
         // changes the texels too
         auto image = std::make_shared<PremultipliedImage>(placeholderImage(edges, placeholderGrid, demEncoding));
         auto& placeholder = *tile.placeholder;
+        // The same heights for the map side: grid pixel i is texel i + 2, at (i + 0.5) / placeholderGrid
+        std::vector<float> heights;
+        heights.reserve(static_cast<size_t>(placeholderGrid + 2) * (placeholderGrid + 2));
+        for (int y = -1; y <= placeholderGrid; ++y) {
+            for (int x = -1; x <= placeholderGrid; ++x) {
+                heights.push_back(static_cast<float>(TerrainElevationIndex::placeholderHeight(
+                    edges, (x + 0.5) / placeholderGrid, (y + 0.5) / placeholderGrid)));
+            }
+        }
+        if (!placeholder.heights || placeholder.heights->heights != heights) {
+            placeholder.heights = std::make_shared<const TerrainElevationIndex::Grid>(placeholderGrid,
+                                                                                      std::move(heights));
+        }
         if (!std::equal(placeholder.image.begin(),
                         placeholder.image.end(),
                         image->data.get(),

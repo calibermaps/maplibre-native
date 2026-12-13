@@ -61,7 +61,6 @@ Map::Impl::Impl(RendererFrontend& frontend_,
       pixelRatio(mapOptions.pixelRatio()),
       crossSourceCollisions(mapOptions.crossSourceCollisions()),
       fastPFOREnabled(mapOptions.fastPFOREnabled()),
-      captureRenderedFeatures(mapOptions.renderedFeatureInfo()),
       fileSource(std::move(fileSource_)),
       style(std::make_unique<style::Style>(fileSource, pixelRatio, frontend_.getThreadPool())),
       annotationManager(*style) {
@@ -195,6 +194,7 @@ void Map::Impl::onUpdate() {
                                .crossSourceCollisions = crossSourceCollisions,
                                .fastPFOREnabled = fastPFOREnabled,
                                .captureRenderedFeatures = captureRenderedFeatures,
+                               .renderedFeatureProperties = renderedFeatureProperties,
                                .tileLodMinRadius = tileLodMinRadius,
                                .tileLodScale = tileLodScale,
                                .tileLodPitchThreshold = tileLodPitchThreshold,
@@ -207,7 +207,9 @@ void Map::Impl::onUpdate() {
                                .debugAboveGroundLog = debugAboveGroundLog,
                                .transitionTargetCenter = centerClampedToGround && !transitionIsFling
                                                              ? transform.getTransitionTargetCenter()
-                                                             : std::nullopt};
+                                                             : std::nullopt,
+                               .cameraKeptAboveGround = centerClampedToGround && mode == MapMode::Continuous,
+                               .cameraPlacedOn = terrainElevationIndex};
 
     rendererFrontend.update(std::make_shared<UpdateParameters>(std::move(params)));
 }
@@ -410,7 +412,9 @@ void Map::Impl::keepEyeAboveGround() {
     if (!eye) {
         return;
     }
-    const auto ground = terrainElevationIndex->getElevation(eye->location);
+    // The ground drawn there, or the DEM tile that has arrived for it if that stands higher: the renderer
+    // draws the new tile under the eye only once the camera is above it (RenderTerrain::update).
+    const auto ground = terrainElevationIndex->getElevationAhead(eye->location);
     if (!ground || eye->altitude >= *ground + eyeClearanceMeters) {
         return;
     }
@@ -437,7 +441,7 @@ void Map::Impl::keepEyeAboveGround() {
 void Map::Impl::anchorAfterHold() {
     centerAwaitingTerrainAnchor = false;
     centerAnchorKeepsView = false;
-    anchorCenterOnTerrain();
+    anchorCenterOnReportedGround();
     anchorPassesLeft = 16;
     anchorBracketLow = -std::numeric_limits<double>::infinity();
     anchorBracketHigh = std::numeric_limits<double>::infinity();
@@ -450,6 +454,34 @@ void Map::Impl::noteCameraSet(bool fling) {
 }
 
 void Map::Impl::anchorCenterOnTerrain() {
+    if (!style->impl->getTerrain()) {
+        return;
+    }
+    // Onto the ground the line of sight meets. The ground under the center is that ground only
+    // where it is flat: on a face steeper than the line of sight, sliding to its height overshoots,
+    // in front of the face or behind it, and the next gesture overshoots back.
+    if (const auto& index = terrainElevationIndex) {
+        const TransformState& state = transform.getState();
+        const ScreenCoordinate center = transform.latLngToScreenCoordinate(state.getLatLng(),
+                                                                           state.getCenterAltitude());
+        const auto elevationAt = [&](const LatLng& latLng) {
+            return index->getElevation(latLng);
+        };
+        if (auto ground = pickTerrainSurface(state, center, elevationAt, index->getMaxElevation())) {
+            // The index keys tiles by unwrapped longitude
+            ground->unwrapForShortestPath(state.getLatLng());
+            if (const auto height = index->getElevation(*ground)) {
+                if (setCenterAltitudeKeepingView(*height)) {
+                    onUpdate();
+                }
+                return;
+            }
+        }
+    }
+    anchorCenterOnReportedGround();
+}
+
+void Map::Impl::anchorCenterOnReportedGround() {
     // The last reported height outlives a removed terrain; the style says whether there is one.
     if (!style->impl->getTerrain() || std::isnan(terrainCenterElevation)) {
         return;
@@ -558,10 +590,20 @@ void Map::Impl::settleCenterAwaitingSeaLevel() {
 void Map::Impl::onTerrainElevationIndexChanged(std::shared_ptr<const TerrainElevationIndex> index) {
     const double lowestBefore = lowestDrawnGround();
     terrainElevationIndex = std::move(index);
-    // The far plane reaches down to the new lowest ground in the next frame
-    if (lowestDrawnGround() != lowestBefore) {
+    // The far plane reaches down to the new lowest ground in the next frame, and a camera under ground
+    // that has just arrived under the eye goes over it before that frame (keepEyeAboveGround)
+    if (lowestDrawnGround() != lowestBefore || eyeUnderGroundAhead()) {
         onUpdate();
     }
+}
+
+bool Map::Impl::eyeUnderGroundAhead() const {
+    if (!centerClampedToGround || !terrainElevationIndex || !style->impl->getTerrain()) {
+        return false;
+    }
+    const auto eye = transform.getState().getFreeCameraOptions().getLocation();
+    const auto ground = eye ? terrainElevationIndex->getElevationAhead(eye->location) : std::nullopt;
+    return ground && eye->altitude < *ground + eyeClearanceMeters;
 }
 
 double Map::Impl::lowestDrawnGround() const {
@@ -622,6 +664,12 @@ void Map::Impl::applyCenterClamp() {
         anchorPassesLeft = 0;
         centerSettledBesideACliff = false;
         target = std::max(*gestureHeldCenterAltitude, eyeClearCenterAltitude());
+        // Over ground whose elevation has not loaded, the height the eye clearance had lifted the camera
+        // to stays: the eye is above the ground drawn there (keepEyeAboveGround), and a height for
+        // ground left behind would take it down into it.
+        if (std::isnan(terrainEyeElevation)) {
+            target = std::max(target, transform.getState().getCenterAltitude());
+        }
     } else {
         if (std::isnan(terrainCenterElevation)) {
             // The eye's height can be reported before the center's: leave the camera until then.
