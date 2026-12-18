@@ -16,6 +16,7 @@ class BucketParameters;
 using HeatmapBinders = PaintPropertyBinders<style::HeatmapPaintProperties::DataDrivenProperties>;
 using HeatmapLayoutVertex = gfx::Vertex<TypeList<attributes::pos>>;
 using HeatmapTextureLayoutVertex = gfx::Vertex<TypeList<attributes::pos>>;
+using HeatmapLineLayoutVertex = gfx::Vertex<TypeList<attributes::segment, attributes::corner>>;
 
 class HeatmapBucket final : public Bucket {
 public:
@@ -49,6 +50,20 @@ public:
         return HeatmapTextureLayoutVertex{{{p.x, p.y}}};
     }
 
+    /*
+     * One corner of a line segment's quad. Every corner carries both ends of its segment, so that
+     * the shader can place the corner around the segment and compute the kernel at each fragment.
+     * @param {number} along 0 at the segment's start, 1 at its end
+     * @param {number} side -1 on one side of the segment, 1 on the other
+     */
+    static HeatmapLineLayoutVertex lineVertex(Point<int16_t> start, Point<int16_t> end, int16_t along, int16_t side) {
+        return HeatmapLineLayoutVertex{.a1 = {{start.x, start.y, end.x, end.y}}, .a2 = {{along, side}}};
+    }
+
+    /// Whether lines are spread along their length rather than drawn at their vertices, with
+    /// heatmap-geometry-mode line or polygon. Polygon outlines are spread too with line.
+    bool spreadsLines() const;
+
     using VertexVector = gfx::VertexVector<HeatmapLayoutVertex>;
     const std::shared_ptr<VertexVector> sharedVertices = std::make_shared<VertexVector>();
     VertexVector& vertices = *sharedVertices;
@@ -61,7 +76,25 @@ public:
 
     std::map<std::string, HeatmapBinders> paintPropertyBinders;
 
+    // Each segment of a line as a quad, with heatmap-geometry-mode line or polygon.
+    using LineVertexVector = gfx::VertexVector<HeatmapLineLayoutVertex>;
+    const std::shared_ptr<LineVertexVector> sharedLineVertices = std::make_shared<LineVertexVector>();
+    LineVertexVector& lineVertices = *sharedLineVertices;
+
+    const std::shared_ptr<TriangleIndexVector> sharedLineTriangles = std::make_shared<TriangleIndexVector>();
+    TriangleIndexVector& lineTriangles = *sharedLineTriangles;
+
+    SegmentVector lineSegments;
+
+    std::map<std::string, HeatmapBinders> linePaintPropertyBinders;
+
     const MapMode mode;
+    const style::HeatmapGeometryModeType geometryMode;
+
+private:
+    void addPoints(const GeometryCollection&);
+    void addLines(const GeometryCollection&);
+    void addLineSegment(Point<int16_t> start, Point<int16_t> end);
 };
 
 } // namespace mln
