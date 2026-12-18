@@ -34,7 +34,7 @@ public final class Property {
   public @interface VISIBILITY {}
 
 <% for (const property of properties) { -%>
-  // <%- snakeCaseUpper(property.name) %>: <%- property.doc %>
+  // <%- snakeCaseUpper(property.name) %>: <%- property.doc.replace(/\s*\n+\s*/g, ' ') %>
 
 <% for (const value in property.values) { -%>
   /**
