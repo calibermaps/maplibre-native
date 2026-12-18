@@ -6,6 +6,26 @@
 #include <mln/util/constants.hpp>
 #include <mln/util/math.hpp>
 
+#include <mapbox/earcut.hpp>
+
+#include <limits>
+
+namespace mapbox {
+namespace util {
+
+template <>
+struct nth<0, mln::GeometryCoordinate> {
+    static int64_t get(const mln::GeometryCoordinate& t) { return t.x; };
+};
+
+template <>
+struct nth<1, mln::GeometryCoordinate> {
+    static int64_t get(const mln::GeometryCoordinate& t) { return t.y; };
+};
+
+} // namespace util
+} // namespace mapbox
+
 namespace mln {
 
 using namespace style;
@@ -31,6 +51,69 @@ GeometryCoordinates closeRing(const GeometryCoordinates& ring) {
     return closed;
 }
 
+// Returns the part of a closed ring between `start` and `end` on one axis, closed again, as GL JS's
+// clipGeometry clips polygons.
+GeometryCoordinates clipRingOnAxis(const GeometryCoordinates& ring,
+                                   const int16_t start,
+                                   const int16_t end,
+                                   const bool xAxis) {
+    GeometryCoordinates clipped;
+    if (ring.empty()) {
+        return clipped;
+    }
+
+    const auto position = [&](const GeometryCoordinate& p) {
+        return xAxis ? p.x : p.y;
+    };
+    const auto intersection = [&](const GeometryCoordinate& a, const GeometryCoordinate& b, const int16_t edge) {
+        const double t = static_cast<double>(edge - position(a)) / (position(b) - position(a));
+        if (xAxis) {
+            return GeometryCoordinate{edge, static_cast<int16_t>(std::round(a.y + (b.y - a.y) * t))};
+        }
+        return GeometryCoordinate{static_cast<int16_t>(std::round(a.x + (b.x - a.x) * t)), edge};
+    };
+
+    for (std::size_t i = 0; i + 1 < ring.size(); ++i) {
+        const auto& a = ring[i];
+        const auto& b = ring[i + 1];
+        const auto pa = position(a);
+        const auto pb = position(b);
+
+        if (pa < start) {
+            if (pb >= start) {
+                clipped.push_back(intersection(a, b, start));
+            }
+        } else if (pa > end) {
+            if (pb <= end) {
+                clipped.push_back(intersection(a, b, end));
+            }
+        } else {
+            clipped.push_back(a);
+        }
+        if (pb < start && pa >= start) {
+            clipped.push_back(intersection(a, b, start));
+        }
+        if (pb > end && pa <= end) {
+            clipped.push_back(intersection(a, b, end));
+        }
+    }
+
+    const auto last = position(ring.back());
+    if (last >= start && last <= end) {
+        clipped.push_back(ring.back());
+    }
+    if (!clipped.empty() && clipped.front() != clipped.back()) {
+        clipped.push_back(clipped.front());
+    }
+    return clipped;
+}
+
+// Returns the part of a ring inside the tile, as a closed ring, so that each tile draws only its own
+// part of a polygon and no part is drawn twice.
+GeometryCoordinates clipRingToTile(const GeometryCoordinates& ring) {
+    return clipRingOnAxis(clipRingOnAxis(closeRing(ring), 0, util::EXTENT, true), 0, util::EXTENT, false);
+}
+
 } // namespace
 
 HeatmapBucket::HeatmapBucket(const BucketParameters& parameters,
@@ -46,12 +129,17 @@ HeatmapBucket::HeatmapBucket(const BucketParameters& parameters,
             std::piecewise_construct,
             std::forward_as_tuple(layer->baseImpl->id),
             std::forward_as_tuple(getEvaluated<HeatmapLayerProperties>(layer), parameters.tileID.overscaledZ));
+        fillPaintPropertyBinders.emplace(
+            std::piecewise_construct,
+            std::forward_as_tuple(layer->baseImpl->id),
+            std::forward_as_tuple(getEvaluated<HeatmapLayerProperties>(layer), parameters.tileID.overscaledZ));
     }
 }
 
 HeatmapBucket::~HeatmapBucket() {
     sharedVertices->release();
     sharedLineVertices->release();
+    sharedFillVertices->release();
 }
 
 void HeatmapBucket::upload([[maybe_unused]] gfx::UploadPass& uploadPass) {
@@ -71,14 +159,23 @@ void HeatmapBucket::upload([[maybe_unused]] gfx::UploadPass& uploadPass) {
     for (auto& pair : linePaintPropertyBinders) {
         pair.second.release();
     }
+    sharedFillVertices->release();
+    sharedFillTriangles->release();
+    for (auto& pair : fillPaintPropertyBinders) {
+        pair.second.release();
+    }
 }
 
 bool HeatmapBucket::hasData() const {
-    return !segments.empty() || !lineSegments.empty();
+    return !segments.empty() || !lineSegments.empty() || !fillSegments.empty();
 }
 
 bool HeatmapBucket::spreadsLines() const {
     return geometryMode == HeatmapGeometryModeType::Line || geometryMode == HeatmapGeometryModeType::Polygon;
+}
+
+bool HeatmapBucket::fillsPolygons() const {
+    return geometryMode == HeatmapGeometryModeType::Polygon;
 }
 
 void HeatmapBucket::addFeature(const GeometryTileFeature& feature,
@@ -88,7 +185,13 @@ void HeatmapBucket::addFeature(const GeometryTileFeature& feature,
                                std::size_t featureIndex,
                                const CanonicalTileID& canonical) {
     const auto type = feature.getType();
-    if (geometryMode == HeatmapGeometryModeType::Line && type == FeatureType::Polygon) {
+    if (fillsPolygons() && type == FeatureType::Polygon) {
+        addPolygons(geometry);
+        for (auto& pair : fillPaintPropertyBinders) {
+            pair.second.populateVertexVectors(feature, fillVertices.elements(), featureIndex, {}, {}, canonical);
+        }
+        return;
+    } else if (spreadsLines() && type == FeatureType::Polygon) {
         GeometryCollection rings;
         rings.reserve(geometry.size());
         for (const auto& ring : geometry) {
@@ -200,6 +303,62 @@ void HeatmapBucket::addLineSegment(const Point<int16_t> start, const Point<int16
 float HeatmapBucket::getQueryRadius(const RenderLayer& layer) const {
     (void)layer;
     return 0;
+}
+
+// Triangulates the part of each polygon inside the tile. Its coverage is drawn from these triangles
+// and then blurred by the kernel.
+void HeatmapBucket::addPolygons(const GeometryCollection& geometry) {
+    for (auto& polygon : classifyRings(geometry)) {
+        // Optimize polygons with many interior rings for earcut tessellation.
+        limitHoles(polygon, 500);
+
+        GeometryCollection clipped;
+        for (const auto& ring : polygon) {
+            auto clippedRing = clipRingToTile(ring);
+            if (clippedRing.size() >= 4) {
+                clipped.push_back(std::move(clippedRing));
+            } else if (clipped.empty()) {
+                // The outer ring is outside the tile, and so are its holes.
+                break;
+            }
+        }
+        if (clipped.empty()) {
+            continue;
+        }
+
+        std::size_t totalVertices = 0;
+        for (const auto& ring : clipped) {
+            totalVertices += ring.size();
+        }
+        // A polygon with more vertices than one segment can index is left out.
+        if (totalVertices > std::numeric_limits<uint16_t>::max()) {
+            continue;
+        }
+
+        if (fillSegments.empty() ||
+            fillSegments.back().vertexLength + totalVertices > std::numeric_limits<uint16_t>::max()) {
+            fillSegments.emplace_back(fillVertices.elements(), fillTriangles.elements());
+        }
+
+        auto& segment = fillSegments.back();
+        const auto index = static_cast<uint16_t>(segment.vertexLength);
+
+        for (const auto& ring : clipped) {
+            for (const auto& point : ring) {
+                fillVertices.emplace_back(HeatmapBucket::fillVertex(point));
+            }
+        }
+
+        const std::vector<uint32_t> indices = mapbox::earcut(clipped);
+        for (std::size_t i = 0; i + 2 < indices.size(); i += 3) {
+            fillTriangles.emplace_back(static_cast<uint16_t>(index + indices[i]),
+                                       static_cast<uint16_t>(index + indices[i + 1]),
+                                       static_cast<uint16_t>(index + indices[i + 2]));
+        }
+
+        segment.vertexLength += totalVertices;
+        segment.indexLength += indices.size();
+    }
 }
 
 } // namespace mln
