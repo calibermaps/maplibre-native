@@ -49,13 +49,15 @@ private:
     void activateRenderTargets(bool activate, UniqueChangeRequestVec& changes);
 
     /// Set up or resize the render targets of the polygon passes, or release them when no tile has polygons.
+    /// `screenSize` is in physical pixels.
     void updatePolygonTargets(gfx::Context&,
-                              const Size& viewportSize,
+                              const Size& screenSize,
+                              float pixelRatio,
                               std::optional<float> polygonRadius,
                               UniqueChangeRequestVec&);
 
     /// Build the quads that blur polygon coverage and add it into the density texture.
-    void updatePolygonPasses(gfx::Context&, gfx::ShaderRegistry&, float polygonRadius);
+    void updatePolygonPasses(gfx::Context&, gfx::ShaderRegistry&, float pixelRatio, float polygonRadius);
 
     void layerChanged(const TransitionParameters& parameters,
                       const Immutable<style::Layer::Impl>& impl,
