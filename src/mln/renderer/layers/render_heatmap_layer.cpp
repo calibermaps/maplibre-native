@@ -19,6 +19,7 @@
 #include <mln/shaders/heatmap_layer_ubo.hpp>
 #include <mln/shaders/heatmap_texture_layer_ubo.hpp>
 #include <mln/renderer/update_parameters.hpp>
+#include <mln/renderer/property_evaluation_parameters.hpp>
 #include <mln/shaders/shader_program_base.hpp>
 #include <mln/gfx/drawable_builder.hpp>
 #include <mln/gfx/shader_group.hpp>
@@ -211,8 +212,13 @@ constexpr auto HeatmapBlurShaderGroupName = "HeatmapBlurShader";
 // radius; the coverage is smooth enough at that point for a coarser texture to lose nothing.
 constexpr float PolygonBlurTexels = 3.0f;
 
+// How many times smaller than the screen, in physical pixels, the density texture is with
+// heatmap-geometry-mode line or polygon, as in GL JS: fine enough that lines and polygon edges stay
+// sharp when the radius is small. With point it is half the screen's size in logical pixels.
+constexpr int LineDensityScale = 2;
+
 // The finest the polygon textures get, as a fraction of the screen: that of the density texture.
-constexpr int PolygonMinScale = 2;
+constexpr int PolygonMinScale = LineDensityScale;
 
 // The coarsest the polygon textures get, as a fraction of the screen, unless the blur needs coarser.
 constexpr int PolygonMaxScale = 16;
@@ -222,19 +228,24 @@ constexpr int PolygonMaxScale = 16;
 constexpr float PolygonMaxBlurTexels = 10.0f;
 
 // Returns how many times smaller than the screen the polygon textures are for a blur of `sigma`
-// pixels: about PolygonBlurTexels texels per sigma, and never so fine that the blur falls short of
-// 3 sigma. These are the same sizes as in MapLibre GL JS.
+// physical pixels: about PolygonBlurTexels texels per sigma, and never so fine that the blur falls
+// short of 3 sigma. These are the same sizes as in MapLibre GL JS.
 int polygonTextureScale(float sigma) {
     const int scale = std::clamp(
         static_cast<int>(std::round(sigma / PolygonBlurTexels)), PolygonMinScale, PolygonMaxScale);
     return std::max(scale, static_cast<int>(std::ceil(sigma / PolygonMaxBlurTexels)));
 }
 
-// The polygon blur's spread in pixels: a third of the radius, as for the point kernel. It is the
-// same everywhere on the screen, whereas a line or point kernel is sized in tile units, so under
-// pitch a polygon's edge fades over more of the map towards the horizon than a line's does.
-float polygonBlurSigma(float radius) {
-    return radius / 3.0f;
+// The polygon blur's spread in physical pixels: a third of the radius, as for the point kernel. It
+// is the same everywhere on the screen, whereas a line or point kernel is sized in tile units, so
+// under pitch a polygon's edge fades over more of the map towards the horizon than a line's does.
+float polygonBlurSigma(float radius, float pixelRatio) {
+    return radius / 3.0f * pixelRatio;
+}
+
+// The size of `size` divided by `scale`, rounded up.
+Size scaledSize(const Size& size, uint32_t scale) {
+    return {std::max((size.width + scale - 1) / scale, 1u), std::max((size.height + scale - 1) / scale, 1u)};
 }
 
 } // namespace
@@ -245,7 +256,7 @@ void RenderHeatmapLayer::update(gfx::ShaderRegistry& shaders,
                                 gfx::Context& context,
                                 const TransformState& state,
                                 const std::shared_ptr<UpdateParameters>&,
-                                [[maybe_unused]] const PaintParameters& paintParameters,
+                                const PaintParameters& paintParameters,
                                 [[maybe_unused]] const RenderTree& renderTree,
                                 UniqueChangeRequestVec& changes) {
     if (!renderTiles || renderTiles->empty()) {
@@ -254,7 +265,15 @@ void RenderHeatmapLayer::update(gfx::ShaderRegistry& shaders,
     }
 
     const auto& viewportSize = state.getSize();
-    const auto size = Size{viewportSize.width / 2, viewportSize.height / 2};
+    const auto pixelRatio = paintParameters.pixelRatio;
+    const auto screenSize = Size{static_cast<uint32_t>(std::lround(viewportSize.width * pixelRatio)),
+                                 static_cast<uint32_t>(std::lround(viewportSize.height * pixelRatio))};
+    const auto geometryMode = impl_cast(baseImpl)
+                                  .layout.evaluate(PropertyEvaluationParameters(static_cast<float>(state.getZoom())))
+                                  .get<HeatmapGeometryMode>();
+    const auto size = geometryMode == HeatmapGeometryModeType::Point
+                          ? Size{viewportSize.width / 2, viewportSize.height / 2}
+                          : scaledSize(screenSize, LineDensityScale);
 
     // Set up a render target
     if (!renderTarget) {
@@ -330,7 +349,7 @@ void RenderHeatmapLayer::update(gfx::ShaderRegistry& shaders,
     if (!heatmapFillShaderGroup) {
         polygonRadius.reset();
     }
-    updatePolygonTargets(context, viewportSize, polygonRadius, changes);
+    updatePolygonTargets(context, screenSize, pixelRatio, polygonRadius, changes);
 
     auto* coverageLayerGroup = coverageTarget ? static_cast<TileLayerGroup*>(coverageTarget->getLayerGroup(0).get())
                                               : nullptr;
@@ -519,7 +538,7 @@ void RenderHeatmapLayer::update(gfx::ShaderRegistry& shaders,
     }
 
     if (polygonRadius && coverageTarget) {
-        updatePolygonPasses(context, shaders, *polygonRadius);
+        updatePolygonPasses(context, shaders, pixelRatio, *polygonRadius);
     }
 
     // Set up texture layer group
@@ -597,7 +616,8 @@ void RenderHeatmapLayer::update(gfx::ShaderRegistry& shaders,
 }
 
 void RenderHeatmapLayer::updatePolygonTargets(gfx::Context& context,
-                                              const Size& viewportSize,
+                                              const Size& screenSize,
+                                              const float pixelRatio,
                                               const std::optional<float> polygonRadius,
                                               UniqueChangeRequestVec& changes) {
     if (!polygonRadius) {
@@ -616,9 +636,8 @@ void RenderHeatmapLayer::updatePolygonTargets(gfx::Context& context,
         return;
     }
 
-    const auto scale = static_cast<uint32_t>(polygonTextureScale(polygonBlurSigma(*polygonRadius)));
-    const auto size = Size{std::max((viewportSize.width + scale - 1) / scale, 1u),
-                           std::max((viewportSize.height + scale - 1) / scale, 1u)};
+    const auto scale = polygonTextureScale(polygonBlurSigma(*polygonRadius, pixelRatio));
+    const auto size = scaledSize(screenSize, static_cast<uint32_t>(scale));
 
     if (!coverageTarget) {
         coverageTarget = context.createRenderTarget(size, gfx::TextureChannelDataType::HalfFloat);
@@ -663,6 +682,7 @@ void RenderHeatmapLayer::updatePolygonTargets(gfx::Context& context,
 
 void RenderHeatmapLayer::updatePolygonPasses(gfx::Context& context,
                                              gfx::ShaderRegistry& shaders,
+                                             const float pixelRatio,
                                              const float polygonRadius) {
     if (!heatmapBlurShader) {
         heatmapBlurShader = context.getGenericShader(shaders, HeatmapBlurShaderGroupName);
@@ -679,7 +699,8 @@ void RenderHeatmapLayer::updatePolygonPasses(gfx::Context& context,
     }
 
     const auto& size = coverageTarget->getTexture()->getSize();
-    const float sigma = polygonBlurSigma(polygonRadius) / polygonTextureScale(polygonBlurSigma(polygonRadius));
+    const float screenSigma = polygonBlurSigma(polygonRadius, pixelRatio);
+    const float sigma = screenSigma / static_cast<float>(polygonTextureScale(screenSigma));
 
     // Each pass draws one quad over its target from the texture of the one before: coverage is
     // blurred across into blurTarget, then down into blurredTarget, and the result is added into
