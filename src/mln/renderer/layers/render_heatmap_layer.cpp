@@ -234,10 +234,6 @@ void RenderHeatmapLayer::update(gfx::ShaderRegistry& shaders,
         [&](gfx::Drawable& drawable) { return drawable.getTileID() && !hasRenderTile(*drawable.getTileID()); });
 
     const auto& evaluated = static_cast<const HeatmapLayerProperties&>(*evaluatedProperties).evaluated;
-    std::optional<StringIDSetsPair> propertiesAsUniforms;
-#if !defined(NDEBUG)
-    std::optional<StringIDSetsPair> previousPropertiesAsUniforms;
-#endif
 
     gfx::ShaderPtr heatmapShader;
     gfx::ShaderPtr heatmapLineShader;
@@ -251,6 +247,16 @@ void RenderHeatmapLayer::update(gfx::ShaderRegistry& shaders,
         builder->setCullFaceMode(gfx::CullFaceMode::disabled());
         builder->setRenderPass(renderPass);
         return builder;
+    };
+
+    // Points and lines have binders of their own, and a data-driven property is an attribute only
+    // where its binder holds values, so each picks its shader from the properties its binders make
+    // uniforms. A tile may have lines but no points, or points but no lines.
+    const auto readPaintAttributes = [&](HeatmapBinders& binders, StringIDSetsPair& propertiesAsUniforms) {
+        auto vertexAttrs = context.createVertexAttributeArray();
+        vertexAttrs->readDataDrivenPaintProperties<HeatmapWeight, HeatmapRadius>(
+            binders, evaluated, propertiesAsUniforms, idHeatmapWeightVertexAttribute);
+        return vertexAttrs;
     };
 
     for (const RenderTile& tile : *renderTiles) {
@@ -282,44 +288,6 @@ void RenderHeatmapLayer::update(gfx::ShaderRegistry& shaders,
             continue;
         }
 
-        if (!propertiesAsUniforms) {
-            propertiesAsUniforms.emplace();
-        }
-#if !defined(NDEBUG)
-        else {
-            propertiesAsUniforms->first.clear();
-            propertiesAsUniforms->second.clear();
-        }
-#endif
-
-        auto heatmapVertexAttrs = context.createVertexAttributeArray();
-        heatmapVertexAttrs->readDataDrivenPaintProperties<HeatmapWeight, HeatmapRadius>(
-            paintPropertyBinders, evaluated, *propertiesAsUniforms, idHeatmapWeightVertexAttribute);
-
-#if !defined(NDEBUG)
-        // We assume the properties are the same across tiles.
-        if (previousPropertiesAsUniforms) {
-            assert(*propertiesAsUniforms == previousPropertiesAsUniforms);
-        } else {
-            previousPropertiesAsUniforms = propertiesAsUniforms;
-        }
-#endif
-
-        if (!heatmapShader) {
-            heatmapShader = heatmapShaderGroup->getOrCreateShader(context, *propertiesAsUniforms);
-            if (!heatmapShader) {
-                continue;
-            }
-        }
-
-        if (const auto& attr = heatmapVertexAttrs->set(idHeatmapPosVertexAttribute)) {
-            attr->setSharedRawData(bucket.sharedVertices,
-                                   offsetof(HeatmapLayoutVertex, a1),
-                                   /*vertexOffset=*/0,
-                                   sizeof(HeatmapLayoutVertex),
-                                   gfx::AttributeDataType::Short2);
-        }
-
         const auto addDrawables = [&](gfx::DrawableBuilder& builder, HeatmapBinders& binders) {
             builder.flush(context);
             for (auto& drawable : builder.clearDrawables()) {
@@ -333,6 +301,24 @@ void RenderHeatmapLayer::update(gfx::ShaderRegistry& shaders,
         };
 
         if (!bucket.segments.empty()) {
+            StringIDSetsPair propertiesAsUniforms;
+            auto heatmapVertexAttrs = readPaintAttributes(paintPropertyBinders, propertiesAsUniforms);
+
+            if (!heatmapShader) {
+                heatmapShader = heatmapShaderGroup->getOrCreateShader(context, propertiesAsUniforms);
+                if (!heatmapShader) {
+                    continue;
+                }
+            }
+
+            if (const auto& attr = heatmapVertexAttrs->set(idHeatmapPosVertexAttribute)) {
+                attr->setSharedRawData(bucket.sharedVertices,
+                                       offsetof(HeatmapLayoutVertex, a1),
+                                       /*vertexOffset=*/0,
+                                       sizeof(HeatmapLayoutVertex),
+                                       gfx::AttributeDataType::Short2);
+            }
+
             auto heatmapBuilder = makeBuilder("heatmap", heatmapShader);
             heatmapBuilder->setVertexAttributes(std::move(heatmapVertexAttrs));
             heatmapBuilder->setRawVertices({}, vertexCount, gfx::AttributeDataType::Short2);
@@ -345,12 +331,11 @@ void RenderHeatmapLayer::update(gfx::ShaderRegistry& shaders,
         // integrates the point kernel along the segment.
         if (!bucket.lineSegments.empty() && heatmapLineShaderGroup) {
             auto& linePaintPropertyBinders = bucket.linePaintPropertyBinders.at(getID());
-            auto lineVertexAttrs = context.createVertexAttributeArray();
-            lineVertexAttrs->readDataDrivenPaintProperties<HeatmapWeight, HeatmapRadius>(
-                linePaintPropertyBinders, evaluated, nullptr, idHeatmapWeightVertexAttribute);
+            StringIDSetsPair propertiesAsUniforms;
+            auto lineVertexAttrs = readPaintAttributes(linePaintPropertyBinders, propertiesAsUniforms);
 
             if (!heatmapLineShader) {
-                heatmapLineShader = heatmapLineShaderGroup->getOrCreateShader(context, *propertiesAsUniforms);
+                heatmapLineShader = heatmapLineShaderGroup->getOrCreateShader(context, propertiesAsUniforms);
                 if (!heatmapLineShader) {
                     continue;
                 }
