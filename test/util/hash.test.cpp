@@ -140,6 +140,7 @@ TEST(OrderIndependentHash, Shaders) {
                       BuiltIn::FillExtrusionPatternShader,
                       BuiltIn::FillExtrusionPatternInstancedShader,
                       BuiltIn::HeatmapShader,
+                      BuiltIn::HeatmapLineShader,
                       BuiltIn::HeatmapTextureShader,
                       BuiltIn::HillshadePrepareShader,
                       BuiltIn::HillshadeShader,
