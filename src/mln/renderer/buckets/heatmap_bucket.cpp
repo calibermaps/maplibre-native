@@ -166,6 +166,19 @@ void HeatmapBucket::upload([[maybe_unused]] gfx::UploadPass& uploadPass) {
     }
 }
 
+// Feature state can change the paint attributes of points, lines and polygons alike.
+void HeatmapBucket::update(const FeatureStates& states,
+                           const GeometryTileLayer& layer,
+                           const std::string& layerID,
+                           const ImagePositions& imagePositions) {
+    for (auto* binders : {&paintPropertyBinders, &linePaintPropertyBinders, &fillPaintPropertyBinders}) {
+        if (auto it = binders->find(layerID); it != binders->end()) {
+            it->second.updateVertexVectors(states, layer, imagePositions);
+            uploaded = false;
+        }
+    }
+}
+
 bool HeatmapBucket::hasData() const {
     return !segments.empty() || !lineSegments.empty() || !fillSegments.empty();
 }
