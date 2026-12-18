@@ -49,6 +49,16 @@ std::vector<Segment> segmentEnds(HeatmapBucket& bucket) {
     return result;
 }
 
+// The positions of the bucket's polygon vertices.
+std::vector<GeometryCoordinate> fillVertices(HeatmapBucket& bucket) {
+    std::vector<GeometryCoordinate> result;
+    for (std::size_t i = 0; i < bucket.fillVertices.elements(); ++i) {
+        const auto& pos = bucket.fillVertices.at(i).a1;
+        result.emplace_back(pos[0], pos[1]);
+    }
+    return result;
+}
+
 } // namespace
 
 TEST(HeatmapBucket, PointModeDrawsVertices) {
@@ -98,7 +108,59 @@ TEST(HeatmapBucket, PolygonModeSpreadsLines) {
     addFeature(*bucket, FeatureType::Polygon, {{{100, 100}, {200, 100}, {200, 200}, {100, 100}}});
 
     EXPECT_EQ((std::vector<Segment>{{100, 100, 200, 100}}), segmentEnds(*bucket));
-    EXPECT_EQ(4u * 4, bucket->vertices.elements());
+    EXPECT_EQ(0u, bucket->vertices.elements());
+}
+
+TEST(HeatmapBucket, PolygonModeTriangulatesPolygons) {
+    auto bucket = makeBucket("polygon");
+    addFeature(*bucket, FeatureType::Polygon, {{{100, 100}, {200, 100}, {200, 200}, {100, 200}, {100, 100}}});
+    // A ring that does not end at its first point is closed.
+    addFeature(*bucket, FeatureType::Polygon, {{{300, 300}, {400, 300}, {400, 400}}});
+
+    EXPECT_EQ((std::vector<GeometryCoordinate>{{100, 100},
+                                               {200, 100},
+                                               {200, 200},
+                                               {100, 200},
+                                               {100, 100},
+                                               {300, 300},
+                                               {400, 300},
+                                               {400, 400},
+                                               {300, 300}}),
+              fillVertices(*bucket));
+    ASSERT_EQ(1u, bucket->fillSegments.size());
+    // Two triangles for the square and one for the triangle.
+    EXPECT_EQ(3u * 3, bucket->fillSegments.front().indexLength);
+    EXPECT_EQ(0u, bucket->vertices.elements());
+    EXPECT_TRUE(bucket->lineSegments.empty());
+}
+
+TEST(HeatmapBucket, PolygonsAreClippedToTheTile) {
+    constexpr int16_t extent = util::EXTENT;
+    auto bucket = makeBucket("polygon");
+    // Part inside the tile, across its left and top edges.
+    addFeature(*bucket, FeatureType::Polygon, {{{-100, -100}, {100, -100}, {100, 100}, {-100, 100}, {-100, -100}}});
+    // All outside the tile.
+    addFeature(*bucket,
+               FeatureType::Polygon,
+               {{{extent + 10, 0}, {extent + 100, 0}, {extent + 100, 100}, {extent + 10, 100}, {extent + 10, 0}}});
+
+    EXPECT_EQ((std::vector<GeometryCoordinate>{{100, 0}, {100, 100}, {0, 100}, {0, 0}, {100, 0}}),
+              fillVertices(*bucket));
+    ASSERT_EQ(1u, bucket->fillSegments.size());
+    EXPECT_EQ(2u * 3, bucket->fillSegments.front().indexLength);
+}
+
+TEST(HeatmapBucket, PolygonHolesAreKept) {
+    auto bucket = makeBucket("polygon");
+    addFeature(*bucket,
+               FeatureType::Polygon,
+               {{{0, 0}, {300, 0}, {300, 300}, {0, 300}, {0, 0}},
+                {{100, 100}, {100, 200}, {200, 200}, {200, 100}, {100, 100}}});
+
+    EXPECT_EQ(10u, bucket->fillVertices.elements());
+    ASSERT_EQ(1u, bucket->fillSegments.size());
+    // A square with a square hole takes eight triangles.
+    EXPECT_EQ(8u * 3, bucket->fillSegments.front().indexLength);
 }
 
 TEST(HeatmapBucket, LineSegmentsAreClippedToTheTile) {
