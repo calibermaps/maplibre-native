@@ -150,5 +150,145 @@ void main() {
 )";
 };
 
+template <>
+struct ShaderSource<BuiltIn::HeatmapLineShader, gfx::Backend::Type::Vulkan> {
+    static constexpr const char* name = "HeatmapLineShader";
+
+    static const std::array<AttributeInfo, 4> attributes;
+    static constexpr std::array<AttributeInfo, 0> instanceAttributes{};
+    static const std::array<TextureInfo, 0> textures;
+
+    static constexpr auto prelude = heatmapShaderPrelude;
+    static constexpr auto vertex = R"(
+
+// Effective "0" in the kernel density texture, as in the point shader: the quad reaches as far
+// from the segment as the kernel stays above it.
+const float ZERO = 1.0 / 255.0 / 16.0;
+
+layout(location = 0) in ivec4 in_segment;
+layout(location = 1) in ivec2 in_corner;
+
+#if !defined(HAS_UNIFORM_u_weight)
+layout(location = 2) in vec2 in_weight;
+#endif
+
+#if !defined(HAS_UNIFORM_u_radius)
+layout(location = 3) in vec2 in_radius;
+#endif
+
+layout(push_constant) uniform Constants {
+    int ubo_index;
+} constant;
+
+struct HeatmapDrawableUBO {
+    mat4 matrix;
+    float extrude_scale;
+    // Interpolations
+    float weight_t;
+    float radius_t;
+    float pad1;
+};
+
+layout(std140, set = LAYER_SET_INDEX, binding = idHeatmapDrawableUBO) readonly buffer HeatmapDrawableUBOVector {
+    HeatmapDrawableUBO drawable_ubo[];
+} drawableVector;
+
+layout(set = LAYER_SET_INDEX, binding = idHeatmapEvaluatedPropsUBO) uniform HeatmapEvaluatedPropsUBO {
+    float weight;
+    float radius;
+    float intensity;
+    float pad1;
+} props;
+
+layout(location = 0) out float frag_weight;
+layout(location = 1) out vec2 frag_coord;
+layout(location = 2) out float frag_length;
+
+void main() {
+    const HeatmapDrawableUBO drawable = drawableVector.drawable_ubo[constant.ubo_index];
+
+#if defined(HAS_UNIFORM_u_weight)
+    const float weight = props.weight;
+#else
+    const float weight = unpack_mix_float(in_weight, drawable.weight_t);
+#endif
+
+#if defined(HAS_UNIFORM_u_radius)
+    const float radius = props.radius;
+#else
+    const float radius = unpack_mix_float(in_radius, drawable.radius_t);
+#endif
+
+    // Every corner of the quad carries both ends of its segment. in_corner.x is 0 at the start
+    // and 1 at the end, in_corner.y is -1 on one side of the segment and 1 on the other.
+    const vec2 start = vec2(in_segment.xy);
+    const vec2 end = vec2(in_segment.zw);
+    const vec2 corner = vec2(in_corner);
+
+    // The kernel is a Gaussian with sigma = radius / 3, in tile units, as for a point.
+    const float sigma = radius / 3.0 * drawable.extrude_scale;
+    const float reach = sqrt(max(-2.0 * log(ZERO / max(weight * props.intensity, ZERO)), 0.0));
+    const float len = length(end - start);
+    const vec2 dir = (end - start) / len;
+    const vec2 normal = vec2(-dir.y, dir.x);
+
+    const float along = corner.x * len + (corner.x * 2.0 - 1.0) * reach * sigma;
+    const float across = corner.y * reach * sigma;
+    const vec2 pos = start + dir * along + normal * across;
+
+    gl_Position = drawable.matrix * vec4(pos, 0, 1);
+    gl_Position.y *= -1.0;
+
+    frag_weight = weight;
+    // Distances from the segment's start, in units of sigma.
+    frag_coord = vec2(along, across) / sigma;
+    frag_length = len / sigma;
+}
+)";
+
+    static constexpr auto fragment = R"(
+
+#define INV_SQRT2 0.7071067811865476
+
+layout(location = 0) in float frag_weight;
+layout(location = 1) in vec2 frag_coord;
+layout(location = 2) in float frag_length;
+
+layout(location = 0) out vec4 out_color;
+
+layout(set = LAYER_SET_INDEX, binding = idHeatmapEvaluatedPropsUBO) uniform HeatmapEvaluatedPropsUBO {
+    float weight;
+    float radius;
+    float intensity;
+    float pad1;
+} props;
+
+// Abramowitz and Stegun 7.1.26, accurate to 1.5e-7.
+float erf_approx(float x) {
+    const float a = abs(x);
+    const float t = 1.0 / (1.0 + 0.3275911 * a);
+    const float y = 1.0 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * exp(-a * a);
+    return sign(x) * y;
+}
+
+void main() {
+
+#if defined(OVERDRAW_INSPECTOR)
+    out_color = vec4(1.0);
+    return;
+#endif
+
+    // The point kernel integrated along the segment, with distances in units of sigma: a Gaussian
+    // across the line, times the share of the kernel that falls between the segment's two ends.
+    // A long line reaches weight * intensity.
+    const float across = exp(-0.5 * frag_coord.y * frag_coord.y);
+    const float along = 0.5 * (erf_approx((frag_length - frag_coord.x) * INV_SQRT2) + erf_approx(frag_coord.x * INV_SQRT2));
+    const float val = frag_weight * props.intensity * across * along;
+
+    out_color = vec4(val, 1.0, 1.0, 1.0);
+}
+)";
+};
+
 } // namespace shaders
 } // namespace mln

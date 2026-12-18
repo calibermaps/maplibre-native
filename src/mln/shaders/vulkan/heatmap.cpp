@@ -14,5 +14,15 @@ const std::array<AttributeInfo, 3> HeatmapShaderSource::attributes = {
 };
 const std::array<TextureInfo, 0> HeatmapShaderSource::textures = {};
 
+using HeatmapLineShaderSource = ShaderSource<BuiltIn::HeatmapLineShader, gfx::Backend::Type::Vulkan>;
+
+const std::array<AttributeInfo, 4> HeatmapLineShaderSource::attributes = {
+    AttributeInfo{0, gfx::AttributeDataType::Short4, idHeatmapSegmentVertexAttribute},
+    AttributeInfo{1, gfx::AttributeDataType::Short2, idHeatmapCornerVertexAttribute},
+    AttributeInfo{2, gfx::AttributeDataType::Float2, idHeatmapWeightVertexAttribute},
+    AttributeInfo{3, gfx::AttributeDataType::Float2, idHeatmapRadiusVertexAttribute},
+};
+const std::array<TextureInfo, 0> HeatmapLineShaderSource::textures = {};
+
 } // namespace shaders
 } // namespace mln
