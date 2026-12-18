@@ -28,6 +28,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <unordered_set>
 
 namespace mln {
 
@@ -325,6 +326,22 @@ void RenderHeatmapLayer::update(gfx::ShaderRegistry& shaders,
 
     const auto& evaluated = static_cast<const HeatmapLayerProperties&>(*evaluatedProperties).evaluated;
 
+    // While a tile loads, the tile above it is drawn in its place, along with that tile's children
+    // that have loaded. Heatmaps add up without a stencil, so as in GL JS, a tile whose parent is
+    // drawn is left out until all the parent's children have loaded; otherwise both would count.
+    std::unordered_set<OverscaledTileID> drawnTiles;
+    for (const RenderTile& tile : *renderTiles) {
+        drawnTiles.insert(tile.getOverscaledTileID());
+    }
+    const auto parentIsDrawn = [&](const OverscaledTileID& tileID) {
+        for (int z = tileID.overscaledZ - 1; z >= 0; --z) {
+            if (drawnTiles.contains(tileID.scaledTo(static_cast<uint8_t>(z)))) {
+                return true;
+            }
+        }
+        return false;
+    };
+
     // Polygons are blurred once for the whole layer, so with a heatmap-radius that depends on the
     // feature they take the largest radius among them. With a radius that also depends on zoom, that
     // is the larger of its values at the tile's zoom and one zoom above, as the binders hold it.
@@ -335,7 +352,7 @@ void RenderHeatmapLayer::update(gfx::ShaderRegistry& shaders,
             continue;
         }
         const auto& bucket = static_cast<const HeatmapBucket&>(*renderData->bucket);
-        if (bucket.fillSegments.empty()) {
+        if (bucket.fillSegments.empty() || parentIsDrawn(tile.getOverscaledTileID())) {
             continue;
         }
         const auto& radius = evaluated.get<HeatmapRadius>();
@@ -534,6 +551,17 @@ void RenderHeatmapLayer::update(gfx::ShaderRegistry& shaders,
             fillBuilder->setSegments(
                 gfx::Triangles(), bucket.sharedFillTriangles, bucket.fillSegments.data(), bucket.fillSegments.size());
             addDrawables(*fillBuilder, fillPaintPropertyBinders, *coverageLayerGroup, coverageTweaker);
+        }
+    }
+
+    for (const RenderTile& tile : *renderTiles) {
+        const auto& tileID = tile.getOverscaledTileID();
+        const bool enabled = !parentIsDrawn(tileID);
+        for (auto* group : {tileLayerGroup, coverageLayerGroup}) {
+            if (group) {
+                group->visitDrawables(
+                    renderPass, tileID, [&](gfx::Drawable& drawable) { drawable.setEnabled(enabled); });
+            }
         }
     }
 
