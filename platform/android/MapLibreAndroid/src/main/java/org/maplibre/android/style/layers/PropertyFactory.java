@@ -1025,7 +1025,7 @@ The unit is in density-independent pixels only for SDF sprites that were created
   }
 
   /**
-   * Radius of influence of one heatmap point in density-independent pixels. Increasing the value makes the heatmap smoother, but less detailed.
+   * Radius of influence of one heatmap point in density-independent pixels. Increasing the value makes the heatmap smoother, but less detailed. With {@link Property.HEATMAP_GEOMETRY_MODE} set to `line` or `polygon`, it is also the distance over which lines and the edges of polygons fade out.
    *
    * @param value a Float value
    * @return property wrapper around Float
@@ -1035,7 +1035,7 @@ The unit is in density-independent pixels only for SDF sprites that were created
   }
 
   /**
-   * Radius of influence of one heatmap point in density-independent pixels. Increasing the value makes the heatmap smoother, but less detailed.
+   * Radius of influence of one heatmap point in density-independent pixels. Increasing the value makes the heatmap smoother, but less detailed. With {@link Property.HEATMAP_GEOMETRY_MODE} set to `line` or `polygon`, it is also the distance over which lines and the edges of polygons fade out.
    *
    * @param expression an expression statement
    * @return property wrapper around an expression statement
@@ -1045,7 +1045,7 @@ The unit is in density-independent pixels only for SDF sprites that were created
   }
 
   /**
-   * A measure of how much an individual point contributes to the heatmap. A value of 10 would be equivalent to having 10 points of weight 1 in the same spot. Especially useful when combined with clustering.
+   * A measure of how much an individual point contributes to the heatmap. A value of 10 would be equivalent to having 10 points of weight 1 in the same spot. Especially useful when combined with clustering. With {@link Property.HEATMAP_GEOMETRY_MODE} set to `line` or `polygon`, the weight is spread along the length of each line and polygon outline, or over the area of each polygon, rather than given to each of their vertices: a longer line or a larger polygon covers more of the map, but no part of it is any denser.
    *
    * @param value a Float value
    * @return property wrapper around Float
@@ -1055,7 +1055,7 @@ The unit is in density-independent pixels only for SDF sprites that were created
   }
 
   /**
-   * A measure of how much an individual point contributes to the heatmap. A value of 10 would be equivalent to having 10 points of weight 1 in the same spot. Especially useful when combined with clustering.
+   * A measure of how much an individual point contributes to the heatmap. A value of 10 would be equivalent to having 10 points of weight 1 in the same spot. Especially useful when combined with clustering. With {@link Property.HEATMAP_GEOMETRY_MODE} set to `line` or `polygon`, the weight is spread along the length of each line and polygon outline, or over the area of each polygon, rather than given to each of their vertices: a longer line or a larger polygon covers more of the map, but no part of it is any denser.
    *
    * @param expression an expression statement
    * @return property wrapper around an expression statement
@@ -2800,6 +2800,34 @@ The unit is in density-independent pixels only for SDF sprites that were created
    */
   public static PropertyValue<Expression> circleSortKey(Expression value) {
     return new LayoutPropertyValue<>("circle-sort-key", value);
+  }
+
+  /**
+   * How lines and polygons contribute to the heatmap. Each feature is spread out as geometry of at most this type: a polygon contributes over its area with `polygon`, along its outlines with `line`, and at its vertices with `point`. The values follow the geometry types that the `geometry-type` expression returns, `Point`, `LineString` and `Polygon`, but are lowercase, with `line` for `LineString`.
+
+The same two overlapping squares, line and pair of points, drawn with each value:
+
+![The same features drawn with heatmap-geometry-mode set to point, line and polygon](assets/heatmap-geometry-mode.png)
+   *
+   * @param value a String value
+   * @return property wrapper around String
+   */
+  public static PropertyValue<String> heatmapGeometryMode(@Property.HEATMAP_GEOMETRY_MODE String value) {
+    return new LayoutPropertyValue<>("heatmap-geometry-mode", value);
+  }
+
+  /**
+   * How lines and polygons contribute to the heatmap. Each feature is spread out as geometry of at most this type: a polygon contributes over its area with `polygon`, along its outlines with `line`, and at its vertices with `point`. The values follow the geometry types that the `geometry-type` expression returns, `Point`, `LineString` and `Polygon`, but are lowercase, with `line` for `LineString`.
+
+The same two overlapping squares, line and pair of points, drawn with each value:
+
+![The same features drawn with heatmap-geometry-mode set to point, line and polygon](assets/heatmap-geometry-mode.png)
+   *
+   * @param value a String value
+   * @return property wrapper around String
+   */
+  public static PropertyValue<Expression> heatmapGeometryMode(Expression value) {
+    return new LayoutPropertyValue<>("heatmap-geometry-mode", value);
   }
 
   /**
