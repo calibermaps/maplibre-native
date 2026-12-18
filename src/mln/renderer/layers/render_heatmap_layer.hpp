@@ -45,6 +45,18 @@ private:
                                 const FeatureState&) const override;
     void updateColorRamp();
 
+    /// Add or remove every render target of the layer, in the order they must render in.
+    void activateRenderTargets(bool activate, UniqueChangeRequestVec& changes);
+
+    /// Set up or resize the render targets of the polygon passes, or release them when no tile has polygons.
+    void updatePolygonTargets(gfx::Context&,
+                              const Size& viewportSize,
+                              std::optional<float> polygonRadius,
+                              UniqueChangeRequestVec&);
+
+    /// Build the quads that blur polygon coverage and add it into the density texture.
+    void updatePolygonPasses(gfx::Context&, gfx::ShaderRegistry&, float polygonRadius);
+
     void layerChanged(const TransitionParameters& parameters,
                       const Immutable<style::Layer::Impl>& impl,
                       UniqueChangeRequestVec& changes) override;
@@ -57,6 +69,8 @@ private:
     /// @return The number of drawables actually removed.
     std::size_t removeAllDrawables() override;
 
+    void layerRemoved(UniqueChangeRequestVec&) override;
+
     // Paint properties
     style::HeatmapPaintProperties::Unevaluated unevaluated;
     std::shared_ptr<PremultipliedImage> colorRamp;
@@ -67,6 +81,8 @@ private:
 
     gfx::ShaderGroupPtr heatmapShaderGroup;
     gfx::ShaderGroupPtr heatmapLineShaderGroup;
+    gfx::ShaderGroupPtr heatmapFillShaderGroup;
+    gfx::ShaderProgramBasePtr heatmapBlurShader;
     gfx::ShaderProgramBasePtr heatmapTextureShader;
     RenderTargetPtr renderTarget;
 
@@ -76,6 +92,14 @@ private:
     // This is the layer tweaker for applying the off-screen texture to the framebuffer.
     // The inherited layer tweaker is for applying tiles to the off-screen texture.
     LayerTweakerPtr textureTweaker;
+
+    // With heatmap-geometry-mode polygon, polygon coverage is drawn into coverageTarget, blurred
+    // horizontally into blurTarget and vertically into blurredTarget, then added into renderTarget.
+    // Polygons are blurred once for the whole layer, at a resolution chosen from the radius.
+    RenderTargetPtr coverageTarget;
+    RenderTargetPtr blurTarget;
+    RenderTargetPtr blurredTarget;
+    LayerTweakerPtr coverageTweaker;
 };
 
 } // namespace mln
