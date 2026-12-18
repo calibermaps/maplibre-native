@@ -252,5 +252,62 @@ half4 fragment fragmentMain(FragmentStage in [[stage_in]],
 )";
 };
 
+template <>
+struct ShaderSource<BuiltIn::HeatmapFillShader, gfx::Backend::Type::Metal> {
+    static constexpr auto name = "HeatmapFillShader";
+    static constexpr auto vertexMainFunction = "vertexMain";
+    static constexpr auto fragmentMainFunction = "fragmentMain";
+
+    static const std::array<AttributeInfo, 2> attributes;
+    static constexpr std::array<AttributeInfo, 0> instanceAttributes{};
+    static const std::array<TextureInfo, 0> textures;
+
+    static constexpr auto prelude = heatmapShaderPrelude;
+    static constexpr auto source = R"(
+
+struct VertexStage {
+    short2 pos [[attribute(0)]];
+
+#if !defined(HAS_UNIFORM_u_weight)
+    float2 weight [[attribute(1)]];
+#endif
+};
+
+struct FragmentStage {
+    float4 position [[position, invariant]];
+    float weight;
+};
+
+FragmentStage vertex vertexMain(thread const VertexStage vertx [[stage_in]],
+                                device const uint32_t& uboIndex [[buffer(idGlobalUBOIndex)]],
+                                device const HeatmapDrawableUBO* drawableVector [[buffer(idHeatmapDrawableUBO)]],
+                                device const HeatmapEvaluatedPropsUBO& props [[buffer(idHeatmapEvaluatedPropsUBO)]]) {
+
+    device const HeatmapDrawableUBO& drawable = drawableVector[uboIndex];
+
+#if defined(HAS_UNIFORM_u_weight)
+    const auto weight = props.weight;
+#else
+    const auto weight = unpack_mix_float(vertx.weight, drawable.weight_t);
+#endif
+
+    return {
+        .position    = drawable.matrix * float4(float2(vertx.pos), 0, 1),
+        .weight      = weight,
+    };
+}
+
+half4 fragment fragmentMain(FragmentStage in [[stage_in]],
+                            device const HeatmapEvaluatedPropsUBO& props [[buffer(idHeatmapEvaluatedPropsUBO)]]) {
+#if defined(OVERDRAW_INSPECTOR)
+    return half4(1.0);
+#endif
+
+    // Polygon coverage, which the blur passes then spread by the kernel.
+    return half4(in.weight * props.intensity, 1.0, 1.0, 1.0);
+}
+)";
+};
+
 } // namespace shaders
 } // namespace mln
