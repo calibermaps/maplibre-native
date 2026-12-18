@@ -131,10 +131,24 @@
         "uses_ubos": true
     },
     {
+        "name": "HeatmapFillShader",
+        "header": "heatmap_fill",
+        "glsl_vert": "heatmap_fill.vertex.glsl",
+        "glsl_frag": "heatmap_fill.fragment.glsl",
+        "uses_ubos": true
+    },
+    {
         "name": "HeatmapTextureShader",
         "header": "heatmap_texture",
         "glsl_vert": "heatmap_texture.vertex.glsl",
         "glsl_frag": "heatmap_texture.fragment.glsl",
+        "uses_ubos": true
+    },
+    {
+        "name": "HeatmapBlurShader",
+        "header": "heatmap_blur",
+        "glsl_vert": "heatmap_blur.vertex.glsl",
+        "glsl_frag": "heatmap_blur.fragment.glsl",
         "uses_ubos": true
     },
     {

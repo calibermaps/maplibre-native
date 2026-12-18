@@ -26,6 +26,23 @@ static_assert(sizeof(HeatmapTexturePropsUBO) == 5 * 16, "wrong size");
 
 )";
 
+constexpr auto heatmapBlurShaderPrelude = R"(
+
+enum {
+    idHeatmapBlurPropsUBO = drawableReservedUBOCount,
+    heatmapBlurUBOCount
+};
+
+struct alignas(16) HeatmapBlurPropsUBO {
+    /*  0 */ float2 step;
+    /*  8 */ float sigma;
+    /* 12 */ float pad1;
+    /* 16 */
+};
+static_assert(sizeof(HeatmapBlurPropsUBO) == 16, "wrong size");
+
+)";
+
 template <>
 struct ShaderSource<BuiltIn::HeatmapTextureShader, gfx::Backend::Type::Metal> {
     static constexpr auto name = "HeatmapTextureShader";
@@ -75,6 +92,62 @@ half4 fragment fragmentMain(FragmentStage in [[stage_in]],
     float t = image.sample(image_sampler, in.pos).r;
     float4 color = color_ramp.sample(color_ramp_sampler, float2(t, 0.5));
     return half4(color * props.opacity);
+}
+)";
+};
+
+template <>
+struct ShaderSource<BuiltIn::HeatmapBlurShader, gfx::Backend::Type::Metal> {
+    static constexpr auto name = "HeatmapBlurShader";
+    static constexpr auto vertexMainFunction = "vertexMain";
+    static constexpr auto fragmentMainFunction = "fragmentMain";
+
+    static const std::array<AttributeInfo, 1> attributes;
+    static constexpr std::array<AttributeInfo, 0> instanceAttributes{};
+    static const std::array<TextureInfo, 1> textures;
+
+    static constexpr auto prelude = heatmapBlurShaderPrelude;
+    static constexpr auto source = R"(
+
+struct VertexStage {
+    short2 pos [[attribute(0)]];
+};
+
+struct FragmentStage {
+    float4 position [[position, invariant]];
+    float2 pos;
+};
+
+FragmentStage vertex vertexMain(thread const VertexStage vertx [[stage_in]]) {
+    // A quad over the whole target, sampling the source at the same place. Texture rows run
+    // from the top, so the texture coordinate's y is the reverse of the position's.
+    const float2 pos = float2(vertx.pos);
+    return {
+        .position    = float4(pos * 2.0 - 1.0, 0, 1),
+        .pos         = float2(pos.x, 1.0 - pos.y),
+    };
+}
+
+half4 fragment fragmentMain(FragmentStage in [[stage_in]],
+                            device const HeatmapBlurPropsUBO& props [[buffer(idHeatmapBlurPropsUBO)]],
+                            texture2d<float, access::sample> image [[texture(0)]],
+                            sampler image_sampler [[sampler(0)]]) {
+    if (props.sigma < 0.01) {
+        return half4(image.sample(image_sampler, in.pos).r, 1.0, 1.0, 1.0);
+    }
+
+    // One direction of a separable Gaussian, normalized so that a flat area keeps its value.
+    const int reach = min(int(ceil(3.0 * props.sigma)), 32);
+    float sum = 0.0;
+    float total = 0.0;
+    for (int i = -reach; i <= reach; i++) {
+        const float offset = float(i);
+        const float w = exp(-0.5 * offset * offset / (props.sigma * props.sigma));
+        sum += w * image.sample(image_sampler, in.pos + offset * props.step).r;
+        total += w;
+    }
+
+    return half4(sum / total, 1.0, 1.0, 1.0);
 }
 )";
 };

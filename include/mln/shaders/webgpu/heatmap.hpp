@@ -264,5 +264,95 @@ fn main(in: FragmentInput) -> @location(0) vec4<f32> {
 )";
 };
 
+template <>
+struct ShaderSource<BuiltIn::HeatmapFillShader, gfx::Backend::Type::WebGPU> {
+    static constexpr const char* name = "HeatmapFillShader";
+    static const std::array<AttributeInfo, 2> attributes;
+    static constexpr std::array<AttributeInfo, 0> instanceAttributes{};
+    static const std::array<TextureInfo, 0> textures;
+
+    static constexpr auto vertex = R"(
+struct VertexInput {
+    @location(0) position: vec2<i32>,
+#ifndef HAS_UNIFORM_u_weight
+    @location(1) weight: vec2<f32>,
+#endif
+};
+
+struct VertexOutput {
+    @builtin(position) position: vec4<f32>,
+    @location(0) weight: f32,
+};
+
+struct HeatmapDrawableUBO {
+    matrix: mat4x4<f32>,
+    extrude_scale: f32,
+    weight_t: f32,
+    radius_t: f32,
+    pad1: f32,
+};
+
+struct HeatmapEvaluatedPropsUBO {
+    weight: f32,
+    radius: f32,
+    intensity: f32,
+    padding: f32,
+};
+
+struct GlobalIndexUBO {
+    value: u32,
+    pad: vec3<u32>,
+};
+
+@group(0) @binding(1) var<uniform> globalIndex: GlobalIndexUBO;
+@group(0) @binding(2) var<storage, read> drawableVector: array<HeatmapDrawableUBO>;
+@group(0) @binding(4) var<uniform> props: HeatmapEvaluatedPropsUBO;
+
+@vertex
+fn main(in: VertexInput) -> VertexOutput {
+    var out: VertexOutput;
+
+    let drawable = drawableVector[globalIndex.value];
+
+#ifdef HAS_UNIFORM_u_weight
+    let weight = props.weight;
+#else
+    let weight = unpack_mix_float(in.weight, drawable.weight_t);
+#endif
+
+    let pos = vec2<f32>(f32(in.position.x), f32(in.position.y));
+    out.position = drawable.matrix * vec4<f32>(pos, 0.0, 1.0);
+    out.weight = weight;
+
+    return out;
+}
+)";
+
+    static constexpr auto fragment = R"(
+struct FragmentInput {
+    @location(0) weight: f32,
+};
+
+struct HeatmapEvaluatedPropsUBO {
+    weight: f32,
+    radius: f32,
+    intensity: f32,
+    padding: f32,
+};
+
+@group(0) @binding(4) var<uniform> props: HeatmapEvaluatedPropsUBO;
+
+@fragment
+fn main(in: FragmentInput) -> @location(0) vec4<f32> {
+#ifdef OVERDRAW_INSPECTOR
+    return vec4<f32>(1.0, 1.0, 1.0, 1.0);
+#else
+    // Polygon coverage, which the blur passes then spread by the kernel.
+    return vec4<f32>(in.weight * props.intensity, 1.0, 1.0, 1.0);
+#endif
+}
+)";
+};
+
 } // namespace shaders
 } // namespace mln

@@ -83,5 +83,73 @@ fn main(in: FragmentInput) -> @location(0) vec4<f32> {
 )";
 };
 
+template <>
+struct ShaderSource<BuiltIn::HeatmapBlurShader, gfx::Backend::Type::WebGPU> {
+    static constexpr const char* name = "HeatmapBlurShader";
+    static const std::array<AttributeInfo, 1> attributes;
+    static constexpr std::array<AttributeInfo, 0> instanceAttributes{};
+    static const std::array<TextureInfo, 1> textures;
+
+    static constexpr auto vertex = R"(
+struct VertexInput {
+    @location(5) position: vec2<i32>,
+};
+
+struct VertexOutput {
+    @builtin(position) position: vec4<f32>,
+    @location(0) tex_coord: vec2<f32>,
+};
+
+@vertex
+fn main(in: VertexInput) -> VertexOutput {
+    var out: VertexOutput;
+
+    // A quad over the whole target, sampling the source at the same place. Texture rows run
+    // from the top, so the texture coordinate's y is the reverse of the position's.
+    let pos = vec2<f32>(f32(in.position.x), f32(in.position.y));
+    out.position = vec4<f32>(pos * 2.0 - 1.0, 0.0, 1.0);
+    out.tex_coord = vec2<f32>(pos.x, 1.0 - pos.y);
+
+    return out;
+}
+)";
+
+    static constexpr auto fragment = R"(
+struct FragmentInput {
+    @location(0) tex_coord: vec2<f32>,
+};
+
+struct HeatmapBlurPropsUBO {
+    step: vec2<f32>,
+    sigma: f32,
+    pad1: f32,
+};
+
+@group(0) @binding(4) var<uniform> props: HeatmapBlurPropsUBO;
+@group(1) @binding(0) var texture_sampler: sampler;
+@group(1) @binding(1) var image_texture: texture_2d<f32>;
+
+@fragment
+fn main(in: FragmentInput) -> @location(0) vec4<f32> {
+    if (props.sigma < 0.01) {
+        return vec4<f32>(textureSampleLevel(image_texture, texture_sampler, in.tex_coord, 0.0).r, 1.0, 1.0, 1.0);
+    }
+
+    // One direction of a separable Gaussian, normalized so that a flat area keeps its value.
+    let reach = min(i32(ceil(3.0 * props.sigma)), 32);
+    var sum = 0.0;
+    var total = 0.0;
+    for (var i = -reach; i <= reach; i++) {
+        let offset = f32(i);
+        let w = exp(-0.5 * offset * offset / (props.sigma * props.sigma));
+        sum += w * textureSampleLevel(image_texture, texture_sampler, in.tex_coord + offset * props.step, 0.0).r;
+        total += w;
+    }
+
+    return vec4<f32>(sum / total, 1.0, 1.0, 1.0);
+}
+)";
+};
+
 } // namespace shaders
 } // namespace mln
