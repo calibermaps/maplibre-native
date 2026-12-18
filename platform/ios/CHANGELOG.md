@@ -2,6 +2,17 @@
 
 MapLibre welcomes participation and contributions from everyone. Please read [`MapLibre iOS Developer Guide`](https://maplibre.org/maplibre-native/docs/book/ios/index.html) to get started.
 
+## main
+
+### Features
+
+- Add `MLNHeatmapStyleLayer.heatmapGeometryMode` for the new `heatmap-geometry-mode` layout property, which spreads lines along their length, and polygons over their area or along their outlines, in a heatmap layer instead of drawing only their vertices ([#5243](https://github.com/maplibre/maplibre-native/issues/5243)).
+
+### Bug fixes
+
+- Heatmap layers now apply feature state to `heatmapWeight` and `heatmapRadius`.
+- Heatmap layers no longer count part of the map twice while its tiles load.
+
 ## 7.1.0
 
 ### Features

@@ -1,5 +1,16 @@
 # Changelog MapLibre Native for Android
 
+## main
+
+### ✨ Features and improvements
+
+- Add the `heatmap-geometry-mode` layout property, which spreads lines along their length, and polygons over their area or along their outlines, in a heatmap layer instead of drawing only their vertices. Set it with `PropertyFactory.heatmapGeometryMode()` ([#5243](https://github.com/maplibre/maplibre-native/issues/5243)).
+
+### 🐞 Bug fixes
+
+- Heatmap layers now apply feature state to `heatmap-weight` and `heatmap-radius`.
+- Heatmap layers no longer count part of the map twice while its tiles load.
+
 ## 13.8.1
 
 ### Features and improvements
