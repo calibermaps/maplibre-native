@@ -35,7 +35,7 @@ public class TextureViewMapRenderer extends MapRenderer {
     super(context, localIdeographFontFamily);
     this.textureView = textureView;
     this.translucentSurface = translucentSurface;
-
+    setTranslucentSurface(translucentSurface);
   }
 
   public void setRenderThread(TextureViewRenderThread thread) {
