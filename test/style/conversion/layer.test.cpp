@@ -4,6 +4,7 @@
 #include <mln/style/conversion/json.hpp>
 #include <mln/style/conversion/layer.hpp>
 #include <mln/style/layers/background_layer_impl.hpp>
+#include <mln/style/layers/heatmap_layer.hpp>
 
 #include <rapidjson/prettywriter.h>
 
@@ -162,4 +163,27 @@ TEST(StyleConversion, SetGenericProperties) {
     const JSValue newMaxZoom(22.0f);
     layer->setProperty("maxzoom", Convertible(&newMaxZoom));
     EXPECT_EQ(22.0f, layer->getMaxZoom());
+}
+
+TEST(StyleConversion, HeatmapGeometryMode) {
+    auto layer = parseLayer(R"JSON({
+        "type": "heatmap",
+        "id": "heatmap",
+        "source": "tracks",
+        "layout": {
+            "heatmap-geometry-mode": "line"
+        }
+    })JSON");
+    ASSERT_NE(nullptr, layer);
+    auto& heatmap = static_cast<HeatmapLayer&>(*layer);
+    EXPECT_EQ(HeatmapGeometryModeType::Line, heatmap.getHeatmapGeometryMode().asConstant());
+    EXPECT_EQ(HeatmapGeometryModeType::Point, HeatmapLayer::getDefaultHeatmapGeometryMode().asConstant());
+
+    const JSValue polygon("polygon");
+    EXPECT_EQ(std::nullopt, layer->setProperty("heatmap-geometry-mode", Convertible(&polygon)));
+    EXPECT_EQ(HeatmapGeometryModeType::Polygon, heatmap.getHeatmapGeometryMode().asConstant());
+
+    const JSValue unknown("area");
+    EXPECT_NE(std::nullopt, layer->setProperty("heatmap-geometry-mode", Convertible(&unknown)));
+    EXPECT_EQ(HeatmapGeometryModeType::Polygon, heatmap.getHeatmapGeometryMode().asConstant());
 }

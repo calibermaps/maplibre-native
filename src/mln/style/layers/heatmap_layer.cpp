@@ -58,11 +58,27 @@ std::unique_ptr<Layer> HeatmapLayer::cloneRef(const std::string& id_) const {
     return std::make_unique<HeatmapLayer>(std::move(impl_));
 }
 
-void HeatmapLayer::Impl::stringifyLayout(rapidjson::Writer<rapidjson::StringBuffer>&) const {
+void HeatmapLayer::Impl::stringifyLayout(rapidjson::Writer<rapidjson::StringBuffer>& writer) const {
+    layout.stringify(writer);
 }
 
 // Layout properties
 
+PropertyValue<HeatmapGeometryModeType> HeatmapLayer::getDefaultHeatmapGeometryMode() {
+    return HeatmapGeometryMode::defaultValue();
+}
+
+const PropertyValue<HeatmapGeometryModeType>& HeatmapLayer::getHeatmapGeometryMode() const {
+    return impl().layout.get<HeatmapGeometryMode>();
+}
+
+void HeatmapLayer::setHeatmapGeometryMode(const PropertyValue<HeatmapGeometryModeType>& value) {
+    if (value == getHeatmapGeometryMode()) return;
+    auto impl_ = mutableImpl();
+    impl_->layout.get<HeatmapGeometryMode>() = value;
+    baseImpl = std::move(impl_);
+    observer->onLayerChanged(*this);
+}
 
 // Paint properties
 
@@ -225,6 +241,7 @@ enum class Property : uint8_t {
     HeatmapOpacityTransition,
     HeatmapRadiusTransition,
     HeatmapWeightTransition,
+    HeatmapGeometryMode = kPaintPropertyCount,
 };
 
 template <typename T>
@@ -242,7 +259,8 @@ constexpr const auto layerProperties = mapbox::eternal::hash_map<mapbox::eternal
      {"heatmap-intensity-transition", toUint8(Property::HeatmapIntensityTransition)},
      {"heatmap-opacity-transition", toUint8(Property::HeatmapOpacityTransition)},
      {"heatmap-radius-transition", toUint8(Property::HeatmapRadiusTransition)},
-     {"heatmap-weight-transition", toUint8(Property::HeatmapWeightTransition)}});
+     {"heatmap-weight-transition", toUint8(Property::HeatmapWeightTransition)},
+     {"heatmap-geometry-mode", toUint8(Property::HeatmapGeometryMode)}});
 
 StyleProperty getLayerProperty(const HeatmapLayer& layer, Property property) {
     switch (property) {
@@ -266,6 +284,8 @@ StyleProperty getLayerProperty(const HeatmapLayer& layer, Property property) {
             return makeStyleProperty(layer.getHeatmapRadiusTransition());
         case Property::HeatmapWeightTransition:
             return makeStyleProperty(layer.getHeatmapWeightTransition());
+        case Property::HeatmapGeometryMode:
+            return makeStyleProperty(layer.getHeatmapGeometryMode());
     }
     return {};
 }
@@ -340,6 +360,16 @@ std::optional<Error> HeatmapLayer::setPropertyInternal(const std::string& name, 
             setHeatmapWeight(*typedValue);
             return std::nullopt;
         }
+    }
+    if (property == Property::HeatmapGeometryMode) {
+        Error error;
+        const auto& typedValue = convert<PropertyValue<HeatmapGeometryModeType>>(value, error, false, false);
+        if (!typedValue) {
+            return error;
+        }
+
+        setHeatmapGeometryMode(*typedValue);
+        return std::nullopt;
     }
 
     Error error;
