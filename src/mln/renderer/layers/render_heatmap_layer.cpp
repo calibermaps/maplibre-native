@@ -163,6 +163,7 @@ std::size_t RenderHeatmapLayer::removeAllDrawables() {
 namespace {
 
 constexpr auto HeatmapShaderGroupName = "HeatmapShader";
+constexpr auto HeatmapLineShaderGroupName = "HeatmapLineShader";
 constexpr auto HeatmapTextureShaderGroupName = "HeatmapTextureShader";
 
 } // namespace
@@ -214,13 +215,15 @@ void RenderHeatmapLayer::update(gfx::ShaderRegistry& shaders,
         removeAllDrawables();
         return;
     }
+    if (!heatmapLineShaderGroup) {
+        heatmapLineShaderGroup = shaders.getShaderGroup(HeatmapLineShaderGroupName);
+    }
 
     if (!layerTweaker) {
         layerTweaker = std::make_shared<HeatmapLayerTweaker>(getID(), evaluatedProperties);
         tileLayerGroup->addLayerTweaker(layerTweaker);
     }
 
-    std::unique_ptr<gfx::DrawableBuilder> heatmapBuilder;
     constexpr auto renderPass = RenderPass::Translucent;
 
     if (!(mln::underlying_type(renderPass) & evaluatedProperties->renderPasses)) {
@@ -237,6 +240,18 @@ void RenderHeatmapLayer::update(gfx::ShaderRegistry& shaders,
 #endif
 
     gfx::ShaderPtr heatmapShader;
+    gfx::ShaderPtr heatmapLineShader;
+
+    // Every drawable adds its kernels into the density texture.
+    const auto makeBuilder = [&](const char* name, const gfx::ShaderPtr& shader) {
+        auto builder = context.createDrawableBuilder(name);
+        builder->setShader(std::static_pointer_cast<gfx::ShaderProgramBase>(shader));
+        builder->setEnableDepth(false);
+        builder->setColorMode(gfx::ColorMode::additive());
+        builder->setCullFaceMode(gfx::CullFaceMode::disabled());
+        builder->setRenderPass(renderPass);
+        return builder;
+    };
 
     for (const RenderTile& tile : *renderTiles) {
         const auto& tileID = tile.getOverscaledTileID();
@@ -305,26 +320,63 @@ void RenderHeatmapLayer::update(gfx::ShaderRegistry& shaders,
                                    gfx::AttributeDataType::Short2);
         }
 
-        heatmapBuilder = context.createDrawableBuilder("heatmap");
-        heatmapBuilder->setShader(std::static_pointer_cast<gfx::ShaderProgramBase>(heatmapShader));
-        heatmapBuilder->setEnableDepth(false);
-        heatmapBuilder->setColorMode(gfx::ColorMode::additive());
-        heatmapBuilder->setCullFaceMode(gfx::CullFaceMode::disabled());
-        heatmapBuilder->setRenderPass(renderPass);
-        heatmapBuilder->setVertexAttributes(std::move(heatmapVertexAttrs));
-        heatmapBuilder->setRawVertices({}, vertexCount, gfx::AttributeDataType::Short2);
-        heatmapBuilder->setSegments(
-            gfx::Triangles(), bucket.sharedTriangles, bucket.segments.data(), bucket.segments.size());
+        const auto addDrawables = [&](gfx::DrawableBuilder& builder, HeatmapBinders& binders) {
+            builder.flush(context);
+            for (auto& drawable : builder.clearDrawables()) {
+                drawable->setTileID(tileID);
+                drawable->setLayerTweaker(layerTweaker);
+                drawable->setBinders(renderData->bucket, &binders);
+                drawable->setRenderTile(renderTilesOwner, &tile);
+                tileLayerGroup->addDrawable(renderPass, tileID, std::move(drawable));
+                ++stats.drawablesAdded;
+            }
+        };
 
-        heatmapBuilder->flush(context);
+        if (!bucket.segments.empty()) {
+            auto heatmapBuilder = makeBuilder("heatmap", heatmapShader);
+            heatmapBuilder->setVertexAttributes(std::move(heatmapVertexAttrs));
+            heatmapBuilder->setRawVertices({}, vertexCount, gfx::AttributeDataType::Short2);
+            heatmapBuilder->setSegments(
+                gfx::Triangles(), bucket.sharedTriangles, bucket.segments.data(), bucket.segments.size());
+            addDrawables(*heatmapBuilder, paintPropertyBinders);
+        }
 
-        for (auto& drawable : heatmapBuilder->clearDrawables()) {
-            drawable->setTileID(tileID);
-            drawable->setLayerTweaker(layerTweaker);
-            drawable->setBinders(renderData->bucket, &paintPropertyBinders);
-            drawable->setRenderTile(renderTilesOwner, &tile);
-            tileLayerGroup->addDrawable(renderPass, tileID, std::move(drawable));
-            ++stats.drawablesAdded;
+        // Line segments, with heatmap-geometry-mode line or polygon: each one a quad whose shader
+        // integrates the point kernel along the segment.
+        if (!bucket.lineSegments.empty() && heatmapLineShaderGroup) {
+            auto& linePaintPropertyBinders = bucket.linePaintPropertyBinders.at(getID());
+            auto lineVertexAttrs = context.createVertexAttributeArray();
+            lineVertexAttrs->readDataDrivenPaintProperties<HeatmapWeight, HeatmapRadius>(
+                linePaintPropertyBinders, evaluated, nullptr, idHeatmapWeightVertexAttribute);
+
+            if (!heatmapLineShader) {
+                heatmapLineShader = heatmapLineShaderGroup->getOrCreateShader(context, *propertiesAsUniforms);
+                if (!heatmapLineShader) {
+                    continue;
+                }
+            }
+
+            if (const auto& attr = lineVertexAttrs->set(idHeatmapSegmentVertexAttribute)) {
+                attr->setSharedRawData(bucket.sharedLineVertices,
+                                       offsetof(HeatmapLineLayoutVertex, a1),
+                                       /*vertexOffset=*/0,
+                                       sizeof(HeatmapLineLayoutVertex),
+                                       gfx::AttributeDataType::Short4);
+            }
+            if (const auto& attr = lineVertexAttrs->set(idHeatmapCornerVertexAttribute)) {
+                attr->setSharedRawData(bucket.sharedLineVertices,
+                                       offsetof(HeatmapLineLayoutVertex, a2),
+                                       /*vertexOffset=*/0,
+                                       sizeof(HeatmapLineLayoutVertex),
+                                       gfx::AttributeDataType::Short2);
+            }
+
+            auto lineBuilder = makeBuilder("heatmapLine", heatmapLineShader);
+            lineBuilder->setVertexAttributes(std::move(lineVertexAttrs));
+            lineBuilder->setRawVertices({}, bucket.lineVertices.elements(), gfx::AttributeDataType::Short4);
+            lineBuilder->setSegments(
+                gfx::Triangles(), bucket.sharedLineTriangles, bucket.lineSegments.data(), bucket.lineSegments.size());
+            addDrawables(*lineBuilder, linePaintPropertyBinders);
         }
     }
 
