@@ -2360,8 +2360,14 @@ TEST(Map, HeatmapTilesUnderADrawnParent) {
         });
         test.runLoop.run();
         EXPECT_FALSE(timedOut);
+        if (timedOut) {
+            return std::array<int, 4>{};
+        }
 
-        const auto image = test.frontend.readStillImage();
+        const auto image = [&] {
+            gfx::BackendScope scope{*test.frontend.getBackend()};
+            return test.frontend.readStillImage();
+        }();
         const auto pixel = test.map.pixelForLatLng(point);
         const auto x = static_cast<size_t>(pixel.x);
         const auto y = static_cast<size_t>(pixel.y);
