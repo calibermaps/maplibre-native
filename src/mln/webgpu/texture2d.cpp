@@ -141,6 +141,15 @@ gfx::Texture2D& Texture2D::setSize(Size size_) noexcept {
     }
     size = size_;
     dirty = true;
+    // The texture has the old size: release it, so that create() makes one of the new size.
+    if (textureView) {
+        wgpuTextureViewRelease(textureView);
+        textureView = nullptr;
+    }
+    if (texture) {
+        wgpuTextureRelease(texture);
+        texture = nullptr;
+    }
     if (sizeChangedCallback) {
         sizeChangedCallback(size);
     }
