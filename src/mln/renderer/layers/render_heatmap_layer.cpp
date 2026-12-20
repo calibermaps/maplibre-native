@@ -329,9 +329,12 @@ void RenderHeatmapLayer::update(gfx::ShaderRegistry& shaders,
     // While a tile loads, the tile above it is drawn in its place, along with that tile's children
     // that have loaded. Heatmaps add up without a stencil, so as in GL JS, a tile whose parent is
     // drawn is left out until all the parent's children have loaded; otherwise both would count.
+    // Only a parent with data for this layer counts: one without draws nothing in their place.
     std::unordered_set<OverscaledTileID> drawnTiles;
     for (const RenderTile& tile : *renderTiles) {
-        drawnTiles.insert(tile.getOverscaledTileID());
+        if (getRenderDataForPass(tile, renderPass)) {
+            drawnTiles.insert(tile.getOverscaledTileID());
+        }
     }
     const auto parentIsDrawn = [&](const OverscaledTileID& tileID) {
         for (int z = tileID.overscaledZ - 1; z >= 0; --z) {

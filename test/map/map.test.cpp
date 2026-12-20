@@ -50,6 +50,9 @@
 #include <mln/util/timer.hpp>
 
 #include <atomic>
+#include <array>
+#include <mutex>
+#include <set>
 
 using namespace mln;
 using namespace mln::style;
@@ -2278,6 +2281,103 @@ TEST(Map, FeatureStateChangesRenderedStyle) {
         EXPECT_LT(centerChannel(result.image, 0), 40) << "red channel (removed)";
         EXPECT_GT(centerChannel(result.image, 2), 200) << "blue channel (removed)";
     }
+}
+
+// While a tile loads, the tile above it is drawn in its place, along with that tile's children that
+// have loaded. Heatmaps add up without a stencil, so a loaded child is left out while its parent
+// draws its data, and drawn while its parent has no data for the layer.
+TEST(Map, HeatmapTilesUnderADrawnParent) {
+    using namespace std::chrono_literals;
+
+    // Renders a heatmap of one point in tile 1/0/0 while tile 1/1/1 never loads, and returns the
+    // color at the point: red where one tile draws the point, blue where two do.
+    const auto render = [](bool parentHasData) {
+        MapTest<> test{1, MapMode::Continuous};
+
+        test.map.getStyle().loadJSON(R"STYLE({
+          "version": 8,
+          "sources": {},
+          "layers": [{
+            "id": "heatmap",
+            "type": "heatmap",
+            "source": "custom",
+            "source-layer": "a",
+            "paint": {
+              "heatmap-color": ["step", ["heatmap-density"], "rgba(0, 0, 0, 0)", 0.01, "#ff0000", 0.6, "#0000ff"]
+            }
+          }]
+        })STYLE");
+
+        const LatLng point{15, -20};
+        const GeoJSON pointData{mapbox::feature::feature_collection<double>{
+            mapbox::feature::feature<double>{mapbox::geometry::point<double>{point.longitude(), point.latitude()}}}};
+        const GeoJSON noData{mapbox::feature::feature_collection<double>{}};
+
+        CustomGeometrySource* source = nullptr;
+        CustomGeometrySource::Options options;
+        options.cancelTileFunction = [](const CanonicalTileID&) {
+        };
+        options.fetchTileFunction = [&](const CanonicalTileID& tileID) {
+            if (tileID == CanonicalTileID{1, 1, 1}) {
+                return;
+            }
+            source->setTileData(tileID, (tileID.z == 0 && !parentHasData) ? noData : pointData);
+        };
+        auto customSource = std::make_unique<CustomGeometrySource>("custom", std::move(options));
+        source = customSource.get();
+        test.map.getStyle().addSource(std::move(customSource));
+        test.map.jumpTo(CameraOptions().withCenter(LatLng{0, 0}).withZoom(1.0));
+
+        // Waits until the parent and the three children that load have been drawn.
+        std::mutex mutex;
+        std::set<CanonicalTileID> parsed;
+        test.observer.onTileActionCallback = [&](TileOperation op, const OverscaledTileID& id, const std::string&) {
+            if (op == TileOperation::EndParse) {
+                std::scoped_lock lock(mutex);
+                parsed.insert(id.canonical);
+            }
+        };
+        bool repainted = false;
+        test.observer.didFinishRenderingFrameCallback = [&](MapObserver::RenderFrameStatus status) {
+            {
+                std::scoped_lock lock(mutex);
+                if (status.needsRepaint || parsed.size() < 4) {
+                    return;
+                }
+            }
+            if (!repainted) {
+                repainted = true;
+                test.map.triggerRepaint();
+                return;
+            }
+            test.runLoop.stop();
+        };
+        bool timedOut = false;
+        util::Timer timeout;
+        timeout.start(10s, Duration::zero(), [&] {
+            timedOut = true;
+            test.runLoop.stop();
+        });
+        test.runLoop.run();
+        EXPECT_FALSE(timedOut);
+
+        const auto image = test.frontend.readStillImage();
+        const auto pixel = test.map.pixelForLatLng(point);
+        const auto x = static_cast<size_t>(pixel.x);
+        const auto y = static_cast<size_t>(pixel.y);
+        const auto* rgba = image.data.get() + y * image.stride() + x * image.channels;
+        return std::array<int, 4>{rgba[0], rgba[1], rgba[2], rgba[3]};
+    };
+
+    // The parent draws the point and its children are left out: drawn once, not twice.
+    const auto withParent = render(true);
+    EXPECT_GT(withParent[0], 200) << "red channel (parent with data)";
+    EXPECT_LT(withParent[2], 40) << "blue channel (parent with data)";
+
+    // The parent draws nothing for the layer, so the children are drawn.
+    const auto withoutParent = render(false);
+    EXPECT_GT(withoutParent[0], 200) << "red channel (parent without data)";
+    EXPECT_LT(withoutParent[2], 40) << "blue channel (parent without data)";
 }
 
 static std::size_t countGreenPixels(const PremultipliedImage& image) {
