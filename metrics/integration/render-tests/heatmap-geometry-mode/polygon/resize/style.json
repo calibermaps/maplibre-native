@@ -2,14 +2,16 @@
   "version": 8,
   "metadata": {
     "test": {
-      "width": 256,
-      "height": 256,
+      "width": 128,
+      "height": 128,
       "operations": [
         [
           "wait"
         ],
         [
-          "resize"
+          "resize",
+          256,
+          256
         ],
         [
           "wait"

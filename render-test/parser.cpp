@@ -665,6 +665,7 @@ const std::string setTileLodScaleOp("setTileLodScale");
 const std::string setTileLodPitchThresholdOp("setTileLodPitchThreshold");
 const std::string setTileLodZoomShiftOp("setTileLodZoomShift");
 const std::string setTileLodModeOp("setTileLodMode");
+const std::string resizeOp("resize");
 } // namespace TestOperationNames
 
 using namespace TestOperationNames;
@@ -1432,6 +1433,16 @@ TestOperations parseTestOperations(TestMetadata& metadata) {
             mln::TileLodMode mode = mln::Enum<mln::TileLodMode>::toEnum(operationArray[1].GetString()).value();
             result.emplace_back([mode](TestContext& ctx) {
                 ctx.getMap().setTileLodMode(mode);
+                return true;
+            });
+        } else if (operationArray[0].GetString() == resizeOp) {
+            // resize
+            assert(operationArray.Size() == 3u);
+            assert(operationArray[1].IsUint() && operationArray[2].IsUint());
+            const mln::Size size{operationArray[1].GetUint(), operationArray[2].GetUint()};
+            result.emplace_back([size](TestContext& ctx) {
+                ctx.getFrontend().setSize(size);
+                ctx.getMap().setSize(size);
                 return true;
             });
         } else {
