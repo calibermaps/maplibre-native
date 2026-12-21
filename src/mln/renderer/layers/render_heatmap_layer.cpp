@@ -11,6 +11,7 @@
 #include <mln/gfx/render_pass.hpp>
 #include <mln/util/math.hpp>
 #include <mln/util/intersection_tests.hpp>
+#include <mln/util/projection.hpp>
 
 #include <mln/renderer/layers/heatmap_layer_tweaker.hpp>
 #include <mln/renderer/layers/heatmap_texture_layer_tweaker.hpp>
@@ -272,6 +273,10 @@ constexpr float PolygonMaxBlurTexels = 10.0f;
 // HeatmapRadiusLevelsPerDoubling, they are drawn at levels spaced further apart instead.
 constexpr std::size_t MaxPolygonBlurs = 8;
 
+// The most screen pixels that a pixel of ground is taken to span when the polygon textures are
+// sized, which keeps a camera at a pitch near the horizon from making them as coarse as the screen.
+constexpr float MaxGroundScale = 8.0f;
+
 // Returns a ladder of the one blur at `radius`, which every polygon is drawn with in full.
 HeatmapPolygonBlurLadder exactPolygonBlur(const float radius) {
     return {.levelsPerDoubling = HeatmapRadiusLevelsPerDoubling,
@@ -366,13 +371,27 @@ HeatmapPolygonBlurLadder polygonBlurs(const PossiblyEvaluatedPropertyValue<float
     return polygonBlurLadder(levels, levelsPerDoubling, first, last);
 }
 
+// Returns about the most screen pixels that a pixel of ground spans anywhere on the screen, at most
+// MaxGroundScale: 1 seen from straight above, and under pitch the ratio of the depth of the center to
+// that of the bottom of the screen, which is nearer the camera.
+float largestGroundScale(const TransformState& state) {
+    const double pitch = state.getPitch();
+    const double height = state.getSize().height;
+    const auto insets = state.getEdgeInsets();
+    const double centerY = height / 2.0 + 0.5 * (insets.top() - insets.bottom());
+    const double below = std::atan((height - centerY) / state.getCameraToCenterDistance());
+    const double scale = std::cos(pitch - below) / (std::cos(pitch) * std::cos(below));
+    return std::clamp(static_cast<float>(scale), 1.0f, MaxGroundScale);
+}
+
 // Returns how many times smaller than the screen the polygon textures are for a blur of `sigma`
-// physical pixels: about PolygonBlurTexels texels per sigma, and never so fine that the blur falls
-// short of 3 sigma. These are the same sizes as in MapLibre GL JS.
-int polygonTextureScale(const float sigma) {
+// physical pixels where a pixel of ground spans a pixel of screen: about PolygonBlurTexels texels per
+// sigma, and never so fine that the blur shader falls short of 3 sigma where a pixel of ground spans
+// `largestScale` pixels of screen. These are the same sizes as in MapLibre GL JS.
+int polygonTextureScale(const float sigma, const float largestScale) {
     const int scale = std::clamp(
         static_cast<int>(std::round(sigma / PolygonBlurTexels)), PolygonMinScale, PolygonMaxScale);
-    return std::max(scale, static_cast<int>(std::ceil(sigma / PolygonMaxBlurTexels)));
+    return std::max(scale, static_cast<int>(std::ceil(sigma * largestScale / PolygonMaxBlurTexels)));
 }
 
 // Returns how many times smaller than the screen the texture is that polygons are drawn into before
@@ -381,9 +400,8 @@ int polygonAreaScale(const int scale) {
     return std::max(LineDensityScale, (scale + MaxPolygonAreaRatio - 1) / MaxPolygonAreaRatio);
 }
 
-// The polygon blur's spread in physical pixels: a third of the radius, as for the point kernel. It
-// is the same everywhere on the screen, whereas a line or point kernel is sized in tile units, so
-// under pitch a polygon's edge fades over more of the map towards the horizon than a line's does.
+// The polygon blur's spread in physical pixels where a pixel of ground spans a pixel of screen: a
+// third of the radius, as for the point kernel.
 float polygonBlurSigma(const float radius, const float pixelRatio) {
     return radius / 3.0f * pixelRatio;
 }
@@ -506,9 +524,10 @@ void RenderHeatmapLayer::update(gfx::ShaderRegistry& shaders,
         const auto screenLength = static_cast<float>(std::max(viewportSize.width, viewportSize.height));
         ladder = polygonBlurs(evaluated.get<HeatmapRadius>(), polygonBuckets, getID(), screenLength);
     }
+    const float largestScale = largestGroundScale(state);
     std::vector<int> blurScales;
     for (const auto& blur : ladder.blurs) {
-        blurScales.push_back(polygonTextureScale(polygonBlurSigma(blur.radius, pixelRatio)));
+        blurScales.push_back(polygonTextureScale(polygonBlurSigma(blur.radius, pixelRatio), largestScale));
     }
     updatePolygonTargets(context, screenSize, blurScales, changes);
 
@@ -720,7 +739,7 @@ void RenderHeatmapLayer::update(gfx::ShaderRegistry& shaders,
     }
 
     if (!polygonBlurTargets.empty()) {
-        updatePolygonPasses(context, shaders, paintParameters.pixelRatio, ladder);
+        updatePolygonPasses(context, shaders, state, paintParameters, ladder);
     }
 
     // Set up texture layer group
@@ -910,7 +929,8 @@ void RenderHeatmapLayer::updatePolygonTargets(gfx::Context& context,
 
 void RenderHeatmapLayer::updatePolygonPasses(gfx::Context& context,
                                              gfx::ShaderRegistry& shaders,
-                                             const float pixelRatio,
+                                             const TransformState& state,
+                                             const PaintParameters& paintParameters,
                                              const HeatmapPolygonBlurLadder& ladder) {
     if (!heatmapBlurShader) {
         heatmapBlurShader = context.getGenericShader(shaders, HeatmapBlurShaderGroupName);
@@ -927,8 +947,45 @@ void RenderHeatmapLayer::updatePolygonPasses(gfx::Context& context,
         segments = RenderStaticData::heatmapTextureSegments();
     }
 
-    const HeatmapBlurPropsUBO copyProps = {
-        .step = {0.0f, 0.0f}, .sigma = 0.0f, .pad1 = 0.0f, .pad2 = {0.0f, 0.0f}, .ratio = {0.0f, 0.0f}};
+    // The ground, as the blur follows it: the map's plane, in pixels at the camera's zoom from the
+    // center of the map, projected as the tiles are. A point (x, y) of it lands at clip coordinates
+    // H (x, y, 1), with rows for clip x, y and w, and H's inverse takes a point of the screen back.
+    const auto center = Projection::project(state.getLatLng(LatLng::Unwrapped), state.getScale());
+    const auto& projMatrix = paintParameters.transformParams.projMatrix;
+    const auto proj = [&](const int row, const int column) {
+        return projMatrix[column * 4 + row];
+    };
+    std::array<std::array<double, 3>, 3> h{};
+    for (int i = 0; i < 3; ++i) {
+        const int row = i == 2 ? 3 : i;
+        h[i] = {proj(row, 0), proj(row, 1), proj(row, 0) * center.x + proj(row, 1) * center.y + proj(row, 3)};
+    }
+    const double det = h[0][0] * (h[1][1] * h[2][2] - h[1][2] * h[2][1]) -
+                       h[0][1] * (h[1][0] * h[2][2] - h[1][2] * h[2][0]) +
+                       h[0][2] * (h[1][0] * h[2][1] - h[1][1] * h[2][0]);
+    if (det == 0.0) {
+        return;
+    }
+    // The last row of H's inverse, which gives the reciprocal of clip w at a point of the screen.
+    const std::array<float, 4> clipToGroundW = {static_cast<float>((h[1][0] * h[2][1] - h[1][1] * h[2][0]) / det),
+                                                static_cast<float>((h[0][1] * h[2][0] - h[0][0] * h[2][1]) / det),
+                                                static_cast<float>((h[0][0] * h[1][1] - h[0][1] * h[1][0]) / det),
+                                                0.0f};
+    const auto& viewportSize = state.getSize();
+    HeatmapBlurPropsUBO groundProps = {
+        .step = {0.0f, 0.0f},
+        .sigma = 0.0f,
+        .pad1 = 0.0f,
+        .axis = {0.0f, 0.0f},
+        .ratio = {0.0f, 0.0f},
+        .ground_to_clip = {static_cast<float>(h[0][0]),
+                           static_cast<float>(h[0][1]),
+                           static_cast<float>(h[1][0]),
+                           static_cast<float>(h[1][1])},
+        .ground_to_clip_w = {static_cast<float>(h[2][0]), static_cast<float>(h[2][1])},
+        .half_size = {static_cast<float>(viewportSize.width) / 2.0f, static_cast<float>(viewportSize.height) / 2.0f},
+        .clip_to_ground_w = clipToGroundW,
+    };
 
     // One quad over a pass's target, drawn from `source`.
     const auto addQuad = [&](const RenderTargetPtr& source, LayerGroup& group, const gfx::ColorMode& colorMode) {
@@ -970,6 +1027,7 @@ void RenderHeatmapLayer::updatePolygonPasses(gfx::Context& context,
         addQuad(source, group, colorMode);
     };
 
+    const float pixelRatio = paintParameters.pixelRatio;
     const std::array<float, 2> radiusRange = {ladder.blurs.front().radius, ladder.blurs.back().radius};
     for (std::size_t i = 0; i < polygonBlurTargets.size(); ++i) {
         const auto& blur = polygonBlurTargets[i];
@@ -985,26 +1043,28 @@ void RenderHeatmapLayer::updatePolygonPasses(gfx::Context& context,
         const auto& size = blur.coverage->getTexture()->getSize();
         if (blur.area) {
             const auto& areaSize = blur.area->getTexture()->getSize();
-            auto props = copyProps;
+            auto props = groundProps;
             props.ratio = {static_cast<float>(areaSize.width) / static_cast<float>(size.width),
                            static_cast<float>(areaSize.height) / static_cast<float>(size.height)};
             pass(blur.area, blur.coverage, props, gfx::ColorMode::unblended());
         }
 
         // The coverage is blurred across into the blur texture, then down into the blurred one,
-        // with a spread of a third of the radius.
-        auto props = copyProps;
+        // with a spread of a third of the radius in pixels of ground.
+        auto props = groundProps;
         props.sigma = polygonBlurSigma(ladder.blurs[i].radius, pixelRatio) / static_cast<float>(blur.scale);
         props.step = {1.0f / static_cast<float>(size.width), 0.0f};
+        props.axis = {1.0f, 0.0f};
         pass(blur.coverage, blur.blur, props, gfx::ColorMode::unblended());
         props.step = {0.0f, 1.0f / static_cast<float>(size.height)};
+        props.axis = {0.0f, 1.0f};
         pass(blur.blur, blur.blurred, props, gfx::ColorMode::unblended());
     }
 
     // Each blur's result is added into the density texture with one filtered sample per texel.
     stats.drawablesRemoved += compositeGroup->getDrawableCount();
     compositeGroup->clearDrawables();
-    compositeGroup->mutableUniformBuffers().createOrUpdate(idHeatmapBlurPropsUBO, &copyProps, context);
+    compositeGroup->mutableUniformBuffers().createOrUpdate(idHeatmapBlurPropsUBO, &groundProps, context);
     for (const auto& blur : polygonBlurTargets) {
         addQuad(blur.blurred, *compositeGroup, gfx::ColorMode::additive());
     }

@@ -98,6 +98,7 @@ struct VertexInput {
 struct VertexOutput {
     @builtin(position) position: vec4<f32>,
     @location(0) tex_coord: vec2<f32>,
+    @location(1) ndc: vec2<f32>,
 };
 
 @vertex
@@ -109,6 +110,7 @@ fn main(in: VertexInput) -> VertexOutput {
     let pos = vec2<f32>(f32(in.position.x), f32(in.position.y));
     out.position = vec4<f32>(pos * 2.0 - 1.0, 0.0, 1.0);
     out.tex_coord = vec2<f32>(pos.x, 1.0 - pos.y);
+    out.ndc = pos * 2.0 - 1.0;
 
     return out;
 }
@@ -118,14 +120,19 @@ fn main(in: VertexInput) -> VertexOutput {
 struct FragmentInput {
     @builtin(position) position: vec4<f32>,
     @location(0) tex_coord: vec2<f32>,
+    @location(1) ndc: vec2<f32>,
 };
 
 struct HeatmapBlurPropsUBO {
     step: vec2<f32>,
     sigma: f32,
     pad1: f32,
-    pad2: vec2<f32>,
+    axis: vec2<f32>,
     ratio: vec2<f32>,
+    ground_to_clip: vec4<f32>,
+    ground_to_clip_w: vec2<f32>,
+    half_size: vec2<f32>,
+    clip_to_ground_w: vec4<f32>,
 };
 
 @group(0) @binding(4) var<uniform> props: HeatmapBlurPropsUBO;
@@ -155,23 +162,38 @@ fn area(frag_coord: vec2<f32>) -> f32 {
     return sum / (props.ratio.x * props.ratio.y);
 }
 
+// How many screen pixels a pixel of ground spans here, across the screen in x and down it in y: the
+// spread, along each screen axis, of a circle on the ground one pixel across. Off the ground, past
+// the horizon, it is 0.
+fn groundScale(ndc: vec2<f32>) -> vec2<f32> {
+    let inverse_w = dot(props.clip_to_ground_w.xyz, vec3<f32>(ndc, 1.0));
+    if (inverse_w <= 0.0) {
+        return vec2<f32>(0.0, 0.0);
+    }
+    let across = (props.ground_to_clip.xy - ndc.x * props.ground_to_clip_w) * inverse_w * props.half_size.x;
+    let down = (props.ground_to_clip.zw - ndc.y * props.ground_to_clip_w) * inverse_w * props.half_size.y;
+    return vec2<f32>(length(across), length(down));
+}
+
 @fragment
 fn main(in: FragmentInput) -> @location(0) vec4<f32> {
     if (props.ratio.x > 0.0) {
         return vec4<f32>(area(in.position.xy), 1.0, 1.0, 1.0);
     }
 
-    if (props.sigma < 0.01) {
+    // The spread follows the ground: it is wider where a pixel of ground spans more of the screen.
+    let sigma = props.sigma * dot(groundScale(in.ndc), props.axis);
+    if (sigma < 0.01) {
         return vec4<f32>(textureSampleLevel(image_texture, texture_sampler, in.tex_coord, 0.0).r, 1.0, 1.0, 1.0);
     }
 
     // One direction of a separable Gaussian, normalized so that a flat area keeps its value.
-    let reach = min(i32(ceil(3.0 * props.sigma)), 32);
+    let reach = min(i32(ceil(3.0 * sigma)), 32);
     var sum = 0.0;
     var total = 0.0;
     for (var i = -reach; i <= reach; i++) {
         let offset = f32(i);
-        let w = exp(-0.5 * offset * offset / (props.sigma * props.sigma));
+        let w = exp(-0.5 * offset * offset / (sigma * sigma));
         sum += w * textureSampleLevel(image_texture, texture_sampler, in.tex_coord + offset * props.step, 0.0).r;
         total += w;
     }

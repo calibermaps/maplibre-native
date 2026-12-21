@@ -37,11 +37,15 @@ struct alignas(16) HeatmapBlurPropsUBO {
     /*  0 */ float2 step;
     /*  8 */ float sigma;
     /* 12 */ float pad1;
-    /* 16 */ float2 pad2;
+    /* 16 */ float2 axis;
     /* 24 */ float2 ratio;
-    /* 32 */
+    /* 32 */ float4 ground_to_clip;
+    /* 48 */ float2 ground_to_clip_w;
+    /* 56 */ float2 half_size;
+    /* 64 */ float4 clip_to_ground_w;
+    /* 80 */
 };
-static_assert(sizeof(HeatmapBlurPropsUBO) == 2 * 16, "wrong size");
+static_assert(sizeof(HeatmapBlurPropsUBO) == 5 * 16, "wrong size");
 
 )";
 
@@ -118,6 +122,7 @@ struct VertexStage {
 struct FragmentStage {
     float4 position [[position, invariant]];
     float2 pos;
+    float2 ndc;
 };
 
 FragmentStage vertex vertexMain(thread const VertexStage vertx [[stage_in]]) {
@@ -127,6 +132,7 @@ FragmentStage vertex vertexMain(thread const VertexStage vertx [[stage_in]]) {
     return {
         .position    = float4(pos * 2.0 - 1.0, 0, 1),
         .pos         = float2(pos.x, 1.0 - pos.y),
+        .ndc         = pos * 2.0 - 1.0,
     };
 }
 
@@ -150,6 +156,19 @@ float area(const float2 fragCoord, device const HeatmapBlurPropsUBO& props, text
     return sum / (props.ratio.x * props.ratio.y);
 }
 
+// How many screen pixels a pixel of ground spans here, across the screen in x and down it in y: the
+// spread, along each screen axis, of a circle on the ground one pixel across. Off the ground, past
+// the horizon, it is 0.
+float2 groundScale(const float2 ndc, device const HeatmapBlurPropsUBO& props) {
+    const float inverse_w = dot(props.clip_to_ground_w.xyz, float3(ndc, 1.0));
+    if (inverse_w <= 0.0) {
+        return float2(0.0);
+    }
+    const float2 across = (props.ground_to_clip.xy - ndc.x * props.ground_to_clip_w) * inverse_w * props.half_size.x;
+    const float2 down = (props.ground_to_clip.zw - ndc.y * props.ground_to_clip_w) * inverse_w * props.half_size.y;
+    return float2(length(across), length(down));
+}
+
 half4 fragment fragmentMain(FragmentStage in [[stage_in]],
                             device const HeatmapBlurPropsUBO& props [[buffer(idHeatmapBlurPropsUBO)]],
                             texture2d<float, access::sample> image [[texture(0)]],
@@ -158,17 +177,19 @@ half4 fragment fragmentMain(FragmentStage in [[stage_in]],
         return half4(area(in.position.xy, props, image), 1.0, 1.0, 1.0);
     }
 
-    if (props.sigma < 0.01) {
+    // The spread follows the ground: it is wider where a pixel of ground spans more of the screen.
+    const float sigma = props.sigma * dot(groundScale(in.ndc, props), props.axis);
+    if (sigma < 0.01) {
         return half4(image.sample(image_sampler, in.pos).r, 1.0, 1.0, 1.0);
     }
 
     // One direction of a separable Gaussian, normalized so that a flat area keeps its value.
-    const int reach = min(int(ceil(3.0 * props.sigma)), 32);
+    const int reach = min(int(ceil(3.0 * sigma)), 32);
     float sum = 0.0;
     float total = 0.0;
     for (int i = -reach; i <= reach; i++) {
         const float offset = float(i);
-        const float w = exp(-0.5 * offset * offset / (props.sigma * props.sigma));
+        const float w = exp(-0.5 * offset * offset / (sigma * sigma));
         sum += w * image.sample(image_sampler, in.pos + offset * props.step).r;
         total += w;
     }

@@ -80,7 +80,8 @@ private:
     /// texture, for the blurs of `ladder`.
     void updatePolygonPasses(gfx::Context&,
                              gfx::ShaderRegistry&,
-                             float pixelRatio,
+                             const TransformState&,
+                             const PaintParameters&,
                              const HeatmapPolygonBlurLadder& ladder);
 
     void layerChanged(const TransitionParameters& parameters,
