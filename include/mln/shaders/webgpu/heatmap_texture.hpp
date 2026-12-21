@@ -187,15 +187,21 @@ fn main(in: FragmentInput) -> @location(0) vec4<f32> {
         return vec4<f32>(textureSampleLevel(image_texture, texture_sampler, in.tex_coord, 0.0).r, 1.0, 1.0, 1.0);
     }
 
-    // One direction of a separable Gaussian, normalized so that a flat area keeps its value.
+    // One direction of a separable Gaussian, normalized so that a flat area keeps its value. Each
+    // pair of neighboring taps on a side is read as one linearly filtered sample between them.
     let reach = min(i32(ceil(3.0 * sigma)), 32);
-    var sum = 0.0;
-    var total = 0.0;
-    for (var i = -reach; i <= reach; i++) {
-        let offset = f32(i);
-        let w = exp(-0.5 * offset * offset / (sigma * sigma));
-        sum += w * textureSampleLevel(image_texture, texture_sampler, in.tex_coord + offset * props.step, 0.0).r;
-        total += w;
+    let k = -0.5 / (sigma * sigma);
+    var sum = textureSampleLevel(image_texture, texture_sampler, in.tex_coord, 0.0).r;
+    var total = 1.0;
+    for (var i = 1; i <= reach; i += 2) {
+        let a = f32(i);
+        let wa = exp(k * a * a);
+        let wb = select(0.0, exp(k * (a + 1.0) * (a + 1.0)), i + 1 <= reach);
+        let w = wa + wb;
+        let offset = a + wb / w;
+        sum += w * (textureSampleLevel(image_texture, texture_sampler, in.tex_coord + offset * props.step, 0.0).r +
+                    textureSampleLevel(image_texture, texture_sampler, in.tex_coord - offset * props.step, 0.0).r);
+        total += 2.0 * w;
     }
 
     return vec4<f32>(sum / total, 1.0, 1.0, 1.0);

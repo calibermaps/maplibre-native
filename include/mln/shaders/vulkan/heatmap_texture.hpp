@@ -167,15 +167,21 @@ void main() {
         return;
     }
 
-    // One direction of a separable Gaussian, normalized so that a flat area keeps its value.
+    // One direction of a separable Gaussian, normalized so that a flat area keeps its value. Each
+    // pair of neighboring taps on a side is read as one linearly filtered sample between them.
     const int reach = min(int(ceil(3.0 * sigma)), 32);
-    float sum = 0.0;
-    float total = 0.0;
-    for (int i = -reach; i <= reach; i++) {
-        const float offset = float(i);
-        const float w = exp(-0.5 * offset * offset / (sigma * sigma));
-        sum += w * texture(image_sampler, frag_position + offset * props.step).r;
-        total += w;
+    const float k = -0.5 / (sigma * sigma);
+    float sum = texture(image_sampler, frag_position).r;
+    float total = 1.0;
+    for (int i = 1; i <= reach; i += 2) {
+        const float a = float(i);
+        const float wa = exp(k * a * a);
+        const float wb = i + 1 <= reach ? exp(k * (a + 1.0) * (a + 1.0)) : 0.0;
+        const float w = wa + wb;
+        const float offset = a + wb / w;
+        sum += w * (texture(image_sampler, frag_position + offset * props.step).r +
+                    texture(image_sampler, frag_position - offset * props.step).r);
+        total += 2.0 * w;
     }
 
     out_color = vec4(sum / total, 1.0, 1.0, 1.0);
