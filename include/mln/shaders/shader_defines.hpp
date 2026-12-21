@@ -123,6 +123,7 @@ enum {
 
 enum {
     idHeatmapEvaluatedPropsUBO = getEnumValue(heatmapLayerSSBOCount, layerUBOStartId),
+    idHeatmapFillPropsUBO,
     heatmapLayerUBOCount
 };
 

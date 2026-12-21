@@ -267,10 +267,12 @@ using HeatmapFillShaderInfo = ShaderInfo<BuiltIn::HeatmapFillShader, gfx::Backen
 const std::vector<UniformBlockInfo> HeatmapFillShaderInfo::uniformBlocks = {
     UniformBlockInfo{"HeatmapDrawableUBO", idHeatmapDrawableUBO},
     UniformBlockInfo{"HeatmapEvaluatedPropsUBO", idHeatmapEvaluatedPropsUBO},
+    UniformBlockInfo{"HeatmapFillPropsUBO", idHeatmapFillPropsUBO},
 };
 const std::vector<AttributeInfo> HeatmapFillShaderInfo::attributes = {
     AttributeInfo{"a_pos", idHeatmapPosVertexAttribute},
     AttributeInfo{"a_weight", idHeatmapWeightVertexAttribute},
+    AttributeInfo{"a_radius", idHeatmapRadiusVertexAttribute},
 };
 const std::vector<TextureInfo> HeatmapFillShaderInfo::textures = {};
 

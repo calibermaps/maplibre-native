@@ -8,6 +8,8 @@
 
 #include <mapbox/earcut.hpp>
 
+#include <algorithm>
+#include <cmath>
 #include <limits>
 
 namespace mapbox {
@@ -133,6 +135,31 @@ HeatmapBucket::HeatmapBucket(const BucketParameters& parameters,
             std::piecewise_construct,
             std::forward_as_tuple(layer->baseImpl->id),
             std::forward_as_tuple(getEvaluated<HeatmapLayerProperties>(layer), parameters.tileID.overscaledZ));
+        // Both maps are keyed by layer, and their elements stay where they are.
+        auto& radii = polygonRadii[layer->baseImpl->id];
+        fillPaintPropertyBinders.at(layer->baseImpl->id).get<HeatmapRadius>()->statistics.setRecorder(&radii);
+    }
+}
+
+namespace {
+
+/// The highest level `HeatmapPolygonRadii` records a radius at; a larger radius is recorded at this one.
+constexpr float MaxRadiusLevel = 30.0f;
+
+/// Returns `radius` as a level of `HeatmapRadiusLevelsPerDoubling` to each doubling, between 0 and `MaxRadiusLevel`.
+float radiusLevel(const float radius) {
+    return std::clamp(HeatmapRadiusLevelsPerDoubling * std::log2(std::max(radius, 1.0f)), 0.0f, MaxRadiusLevel);
+}
+
+} // namespace
+
+void HeatmapPolygonRadii::record(const float a, const float b) {
+    min = std::min({min, a, b});
+    max = std::max({max, a, b});
+    const auto first = static_cast<int>(std::floor(radiusLevel(std::min(a, b))));
+    const auto last = static_cast<int>(std::ceil(radiusLevel(std::max(a, b))));
+    for (int level = first; level <= last; ++level) {
+        levels |= 1u << level;
     }
 }
 

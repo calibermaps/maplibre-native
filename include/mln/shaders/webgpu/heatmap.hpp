@@ -267,7 +267,7 @@ fn main(in: FragmentInput) -> @location(0) vec4<f32> {
 template <>
 struct ShaderSource<BuiltIn::HeatmapFillShader, gfx::Backend::Type::WebGPU> {
     static constexpr const char* name = "HeatmapFillShader";
-    static const std::array<AttributeInfo, 2> attributes;
+    static const std::array<AttributeInfo, 3> attributes;
     static constexpr std::array<AttributeInfo, 0> instanceAttributes{};
     static const std::array<TextureInfo, 0> textures;
 
@@ -277,11 +277,18 @@ struct VertexInput {
 #ifndef HAS_UNIFORM_u_weight
     @location(1) weight: vec2<f32>,
 #endif
+#ifndef HAS_UNIFORM_u_radius
+    @location(2) radius: vec2<f32>,
+#endif
 };
 
 struct VertexOutput {
     @builtin(position) position: vec4<f32>,
     @location(0) weight: f32,
+    // The share of this polygon's weight that the blur at fill.level carries: all of it at the
+    // polygon's own level, falling linearly to none one level away, so that the shares of the two
+    // levels around its radius add up to the whole.
+    @location(1) share: f32,
 };
 
 struct HeatmapDrawableUBO {
@@ -299,6 +306,12 @@ struct HeatmapEvaluatedPropsUBO {
     padding: f32,
 };
 
+struct HeatmapFillPropsUBO {
+    level: f32,
+    levels_per_doubling: f32,
+    radius_range: vec2<f32>,
+};
+
 struct GlobalIndexUBO {
     value: u32,
     pad: vec3<u32>,
@@ -307,6 +320,7 @@ struct GlobalIndexUBO {
 @group(0) @binding(1) var<uniform> globalIndex: GlobalIndexUBO;
 @group(0) @binding(2) var<storage, read> drawableVector: array<HeatmapDrawableUBO>;
 @group(0) @binding(4) var<uniform> props: HeatmapEvaluatedPropsUBO;
+@group(0) @binding(5) var<uniform> fill: HeatmapFillPropsUBO;
 
 @vertex
 fn main(in: VertexInput) -> VertexOutput {
@@ -320,9 +334,23 @@ fn main(in: VertexInput) -> VertexOutput {
     let weight = unpack_mix_float(in.weight, drawable.weight_t);
 #endif
 
+#ifdef HAS_UNIFORM_u_radius
+    let radius = props.radius;
+#else
+    let radius = unpack_mix_float(in.radius, drawable.radius_t);
+#endif
+
+    let level = fill.levels_per_doubling * log2(clamp(radius, fill.radius_range.x, fill.radius_range.y));
+    out.share = max(1.0 - abs(level - fill.level), 0.0);
+    out.weight = weight;
+    if (out.share == 0.0) {
+        // Outside the clip volume, which drops the triangles before any fragment is shaded.
+        out.position = vec4<f32>(2.0, 2.0, 2.0, 1.0);
+        return out;
+    }
+
     let pos = vec2<f32>(f32(in.position.x), f32(in.position.y));
     out.position = drawable.matrix * vec4<f32>(pos, 0.0, 1.0);
-    out.weight = weight;
 
     return out;
 }
@@ -331,6 +359,7 @@ fn main(in: VertexInput) -> VertexOutput {
     static constexpr auto fragment = R"(
 struct FragmentInput {
     @location(0) weight: f32,
+    @location(1) share: f32,
 };
 
 struct HeatmapEvaluatedPropsUBO {
@@ -348,7 +377,7 @@ fn main(in: FragmentInput) -> @location(0) vec4<f32> {
     return vec4<f32>(1.0, 1.0, 1.0, 1.0);
 #else
     // Polygon coverage, which the blur passes then spread by the kernel.
-    return vec4<f32>(in.weight * props.intensity, 1.0, 1.0, 1.0);
+    return vec4<f32>(in.weight * props.intensity * in.share, 1.0, 1.0, 1.0);
 #endif
 }
 )";

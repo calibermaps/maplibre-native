@@ -9,6 +9,8 @@
 #include <mln/shaders/segment.hpp>
 #include <mln/style/layers/heatmap_layer_properties.hpp>
 
+#include <limits>
+
 namespace mln {
 
 class BucketParameters;
@@ -18,6 +20,30 @@ using HeatmapLayoutVertex = gfx::Vertex<TypeList<attributes::pos>>;
 using HeatmapTextureLayoutVertex = gfx::Vertex<TypeList<attributes::pos>>;
 using HeatmapLineLayoutVertex = gfx::Vertex<TypeList<attributes::segment, attributes::corner>>;
 using HeatmapFillLayoutVertex = gfx::Vertex<TypeList<attributes::pos>>;
+
+/// How many levels there are to each doubling of a radius in `HeatmapPolygonRadii`: level `k` is the
+/// radius `2 ^ (k / HeatmapRadiusLevelsPerDoubling)` px, so level 0 is 1 px. Heatmap polygons are
+/// blurred at these levels unless their radii call for more blurs than a frame draws, and a radius
+/// between two levels is drawn as a mix of the blurs at both, which is close to a blur at the radius
+/// itself when the levels are this close together.
+constexpr int HeatmapRadiusLevelsPerDoubling = 2;
+
+/// The values of heatmap-radius that a layer's polygons in one bucket are drawn with. A feature-state
+/// update adds its radii to those already recorded and takes none away, so until the bucket is built
+/// again they cover every radius a polygon has had.
+class HeatmapPolygonRadii final : public PaintPropertyRecorder {
+public:
+    void record(float a, float b) override;
+
+    /// The smallest radius, or infinity before any.
+    float min = std::numeric_limits<float>::infinity();
+    /// The largest radius, or minus infinity before any.
+    float max = -std::numeric_limits<float>::infinity();
+    /// The levels of the radii, as a bitmask with bit `k` for level `k`: for each radius, the level
+    /// just below it and the one just above, which are one and the same when it lies on a level. A
+    /// radius under 1 px counts as 1 px.
+    uint32_t levels = 0;
+};
 
 class HeatmapBucket final : public Bucket {
 public:
@@ -107,6 +133,9 @@ public:
     SegmentVector fillSegments;
 
     std::map<std::string, HeatmapBinders> fillPaintPropertyBinders;
+
+    /// The radii that the polygons of each layer are drawn with, as their binders write them.
+    std::map<std::string, HeatmapPolygonRadii> polygonRadii;
 
     const MapMode mode;
     const style::HeatmapGeometryModeType geometryMode;

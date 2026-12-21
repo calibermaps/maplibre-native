@@ -12,6 +12,7 @@ constexpr auto heatmapShaderPrelude = R"(
 enum {
     idHeatmapDrawableUBO = idDrawableReservedVertexOnlyUBO,
     idHeatmapEvaluatedPropsUBO = drawableReservedUBOCount,
+    idHeatmapFillPropsUBO,
     heatmapUBOCount
 };
 
@@ -36,6 +37,15 @@ struct alignas(16) HeatmapEvaluatedPropsUBO {
     /* 16 */
 };
 static_assert(sizeof(HeatmapEvaluatedPropsUBO) == 16, "wrong size");
+
+/// The blur of polygons that a pass draws them for
+struct alignas(16) HeatmapFillPropsUBO {
+    /*  0 */ float level;
+    /*  4 */ float levels_per_doubling;
+    /*  8 */ float2 radius_range;
+    /* 16 */
+};
+static_assert(sizeof(HeatmapFillPropsUBO) == 16, "wrong size");
 
 )";
 
@@ -258,7 +268,7 @@ struct ShaderSource<BuiltIn::HeatmapFillShader, gfx::Backend::Type::Metal> {
     static constexpr auto vertexMainFunction = "vertexMain";
     static constexpr auto fragmentMainFunction = "fragmentMain";
 
-    static const std::array<AttributeInfo, 2> attributes;
+    static const std::array<AttributeInfo, 3> attributes;
     static constexpr std::array<AttributeInfo, 0> instanceAttributes{};
     static const std::array<TextureInfo, 0> textures;
 
@@ -271,17 +281,25 @@ struct VertexStage {
 #if !defined(HAS_UNIFORM_u_weight)
     float2 weight [[attribute(1)]];
 #endif
+#if !defined(HAS_UNIFORM_u_radius)
+    float2 radius [[attribute(2)]];
+#endif
 };
 
 struct FragmentStage {
     float4 position [[position, invariant]];
     float weight;
+    // The share of this polygon's weight that the blur at fill.level carries: all of it at the
+    // polygon's own level, falling linearly to none one level away, so that the shares of the two
+    // levels around its radius add up to the whole.
+    float share;
 };
 
 FragmentStage vertex vertexMain(thread const VertexStage vertx [[stage_in]],
                                 device const uint32_t& uboIndex [[buffer(idGlobalUBOIndex)]],
                                 device const HeatmapDrawableUBO* drawableVector [[buffer(idHeatmapDrawableUBO)]],
-                                device const HeatmapEvaluatedPropsUBO& props [[buffer(idHeatmapEvaluatedPropsUBO)]]) {
+                                device const HeatmapEvaluatedPropsUBO& props [[buffer(idHeatmapEvaluatedPropsUBO)]],
+                                device const HeatmapFillPropsUBO& fill [[buffer(idHeatmapFillPropsUBO)]]) {
 
     device const HeatmapDrawableUBO& drawable = drawableVector[uboIndex];
 
@@ -290,10 +308,27 @@ FragmentStage vertex vertexMain(thread const VertexStage vertx [[stage_in]],
 #else
     const auto weight = unpack_mix_float(vertx.weight, drawable.weight_t);
 #endif
+#if defined(HAS_UNIFORM_u_radius)
+    const auto radius = props.radius;
+#else
+    const auto radius = unpack_mix_float(vertx.radius, drawable.radius_t);
+#endif
+
+    const float level = fill.levels_per_doubling * log2(clamp(radius, fill.radius_range.x, fill.radius_range.y));
+    const float share = max(1.0 - abs(level - fill.level), 0.0);
+    if (share == 0.0) {
+        // Outside the clip volume, which drops the triangles before any fragment is shaded.
+        return {
+            .position    = float4(2.0, 2.0, 2.0, 1.0),
+            .weight      = 0.0,
+            .share       = 0.0,
+        };
+    }
 
     return {
         .position    = drawable.matrix * float4(float2(vertx.pos), 0, 1),
         .weight      = weight,
+        .share       = share,
     };
 }
 
@@ -304,7 +339,7 @@ half4 fragment fragmentMain(FragmentStage in [[stage_in]],
 #endif
 
     // Polygon coverage, which the blur passes then spread by the kernel.
-    return half4(in.weight * props.intensity, 1.0, 1.0, 1.0);
+    return half4(in.weight * props.intensity * in.share, 1.0, 1.0, 1.0);
 }
 )";
 };

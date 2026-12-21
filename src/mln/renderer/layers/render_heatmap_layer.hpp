@@ -7,6 +7,7 @@
 #include <mln/style/layers/heatmap_layer_properties.hpp>
 
 #include <optional>
+#include <vector>
 
 namespace mln {
 
@@ -14,6 +15,22 @@ class HeatmapLayerTweaker;
 class HeatmapTextureLayerTweaker;
 using HeatmapLayerTweakerPtr = std::shared_ptr<HeatmapLayerTweaker>;
 using HeatmapTextureLayerTweakerPtr = std::shared_ptr<HeatmapTextureLayerTweaker>;
+
+/// One of the blurs that a heatmap layer's polygons are drawn with, with heatmap-geometry-mode polygon.
+struct HeatmapPolygonBlur {
+    /// The radius, in pixels, as a level of its HeatmapPolygonBlurLadder: 0 at 1 px.
+    float level;
+    /// The radius, in pixels, that the blur spreads polygon edges over.
+    float radius;
+};
+
+/// The blurs that a heatmap layer's polygons are drawn with in a frame.
+struct HeatmapPolygonBlurLadder {
+    /// How many levels there are to each doubling of the radius.
+    float levelsPerDoubling = HeatmapRadiusLevelsPerDoubling;
+    /// One blur for each level, from the smallest radius to the largest.
+    std::vector<HeatmapPolygonBlur> blurs;
+};
 
 class RenderHeatmapLayer final : public RenderLayer {
 public:
@@ -45,19 +62,26 @@ private:
                                 const FeatureState&) const override;
     void updateColorRamp();
 
+    /// Every render target of the layer, in the order they must render in.
+    std::vector<RenderTargetPtr> orderedRenderTargets() const;
+
     /// Add or remove every render target of the layer, in the order they must render in.
     void activateRenderTargets(bool activate, UniqueChangeRequestVec& changes);
 
-    /// Set up or resize the render targets of the polygon passes, or release them when no tile has polygons.
-    /// `screenSize` is in physical pixels.
+    /// Set up or resize the render targets of the polygon blurs, one set for each of `scales`, how
+    /// many times smaller than the screen each blur's textures are, and release those of blurs no
+    /// longer drawn. `screenSize` is in physical pixels.
     void updatePolygonTargets(gfx::Context&,
                               const Size& screenSize,
-                              float pixelRatio,
-                              std::optional<float> polygonRadius,
+                              const std::vector<int>& scales,
                               UniqueChangeRequestVec&);
 
-    /// Build the quads that blur polygon coverage and add it into the density texture.
-    void updatePolygonPasses(gfx::Context&, gfx::ShaderRegistry&, float pixelRatio, float polygonRadius);
+    /// Build the quads that average and blur each blur's polygon coverage and add it into the density
+    /// texture, for the blurs of `ladder`.
+    void updatePolygonPasses(gfx::Context&,
+                             gfx::ShaderRegistry&,
+                             float pixelRatio,
+                             const HeatmapPolygonBlurLadder& ladder);
 
     void layerChanged(const TransitionParameters& parameters,
                       const Immutable<style::Layer::Impl>& impl,
@@ -95,13 +119,19 @@ private:
     // The inherited layer tweaker is for applying tiles to the off-screen texture.
     LayerTweakerPtr textureTweaker;
 
-    // With heatmap-geometry-mode polygon, polygon coverage is drawn into coverageTarget, blurred
-    // horizontally into blurTarget and vertically into blurredTarget, then added into renderTarget.
-    // Polygons are blurred once for the whole layer, at a resolution chosen from the radius.
-    RenderTargetPtr coverageTarget;
-    RenderTargetPtr blurTarget;
-    RenderTargetPtr blurredTarget;
-    LayerTweakerPtr coverageTweaker;
+    // The render targets of one of the blurs that polygons are drawn with, with heatmap-geometry-mode
+    // polygon. Polygon coverage is drawn into `coverage`, blurred across into `blur` and down into
+    // `blurred`, then added into renderTarget.
+    struct PolygonBlurTargets {
+        // How many times smaller than the screen the textures are.
+        int scale = 0;
+        RenderTargetPtr coverage;
+        RenderTargetPtr blur;
+        RenderTargetPtr blurred;
+        // The tweaker of the tile layer group that polygons are drawn into.
+        LayerTweakerPtr tweaker;
+    };
+    std::vector<PolygonBlurTargets> polygonBlurTargets;
 };
 
 } // namespace mln

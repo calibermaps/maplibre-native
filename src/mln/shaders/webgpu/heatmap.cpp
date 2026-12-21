@@ -26,9 +26,10 @@ const std::array<TextureInfo, 0> HeatmapLineShaderSource::textures = {};
 
 using HeatmapFillShaderSource = ShaderSource<BuiltIn::HeatmapFillShader, gfx::Backend::Type::WebGPU>;
 
-const std::array<AttributeInfo, 2> HeatmapFillShaderSource::attributes = {
+const std::array<AttributeInfo, 3> HeatmapFillShaderSource::attributes = {
     AttributeInfo{0, gfx::AttributeDataType::Short2, idHeatmapPosVertexAttribute},
     AttributeInfo{1, gfx::AttributeDataType::Float2, idHeatmapWeightVertexAttribute},
+    AttributeInfo{2, gfx::AttributeDataType::Float2, idHeatmapRadiusVertexAttribute},
 };
 const std::array<TextureInfo, 0> HeatmapFillShaderSource::textures = {};
 
