@@ -9,6 +9,7 @@
 #include <mln/util/constants.hpp>
 
 #include <array>
+#include <cmath>
 #include <string>
 #include <vector>
 
@@ -177,4 +178,26 @@ TEST(HeatmapBucket, LineSegmentsAreClippedToTheTile) {
     addFeature(*bucket, FeatureType::LineString, {{{300, 300}, {300, 300}}});
 
     EXPECT_EQ((std::vector<Segment>{{0, 100, 100, 100}, {0, 100, 0, 200}, {100, 0, 200, 0}}), segmentEnds(*bucket));
+}
+
+// The radii that the polygon blurs are chosen from: each radius sets the levels around it, and a
+// radius that is not a number, as heatmap-radius ["/", 0, 0] gives, sets none.
+TEST(HeatmapBucket, PolygonRadiiRecordLevels) {
+    HeatmapPolygonRadii radii;
+    radii.record(4.0f, 4.0f);
+    EXPECT_EQ(radii.min, 4.0f);
+    EXPECT_EQ(radii.max, 4.0f);
+    EXPECT_EQ(radii.levels, 1u << 4);
+
+    // From 2 to 3 px: level 2 and the levels around 2 * log2(3) = 3.17.
+    radii.record(2.0f, 3.0f);
+    EXPECT_EQ(radii.min, 2.0f);
+    EXPECT_EQ(radii.levels, (1u << 2) | (1u << 3) | (1u << 4));
+
+    HeatmapPolygonRadii notANumber;
+    notANumber.record(std::nanf(""), std::nanf(""));
+    notANumber.record(std::nanf(""), 4.0f);
+    EXPECT_EQ(notANumber.levels, 0u);
+    EXPECT_TRUE(std::isinf(notANumber.min));
+    EXPECT_TRUE(std::isinf(notANumber.max));
 }

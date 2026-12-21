@@ -154,6 +154,10 @@ float radiusLevel(const float radius) {
 } // namespace
 
 void HeatmapPolygonRadii::record(const float a, const float b) {
+    // A radius that is not a number has no level, and turning it into one would be undefined.
+    if (std::isnan(a) || std::isnan(b)) {
+        return;
+    }
     min = std::min({min, a, b});
     max = std::max({max, a, b});
     const auto first = static_cast<int>(std::floor(radiusLevel(std::min(a, b))));
