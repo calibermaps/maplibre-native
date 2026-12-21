@@ -116,6 +116,7 @@ fn main(in: VertexInput) -> VertexOutput {
 
     static constexpr auto fragment = R"(
 struct FragmentInput {
+    @builtin(position) position: vec4<f32>,
     @location(0) tex_coord: vec2<f32>,
 };
 
@@ -123,14 +124,43 @@ struct HeatmapBlurPropsUBO {
     step: vec2<f32>,
     sigma: f32,
     pad1: f32,
+    pad2: vec2<f32>,
+    ratio: vec2<f32>,
 };
 
 @group(0) @binding(4) var<uniform> props: HeatmapBlurPropsUBO;
 @group(1) @binding(0) var texture_sampler: sampler;
 @group(1) @binding(1) var image_texture: texture_2d<f32>;
 
+// The mean of the image over the footprint of this texel, props.ratio texels of the image on each
+// side, with each texel of the image weighted by how much of it the footprint covers. Each texel is
+// read at its center, where the linear filter returns it unmixed: the backend binds a texture that
+// is read with textureLoad as one that cannot be filtered, which the blur needs.
+fn area(frag_coord: vec2<f32>) -> f32 {
+    let lo = (frag_coord - 0.5) * props.ratio;
+    let hi = lo + props.ratio;
+    let first = vec2<i32>(floor(lo));
+    let last = vec2<i32>(ceil(hi)) - 1;
+    let size = vec2<i32>(textureDimensions(image_texture, 0));
+
+    var sum = 0.0;
+    for (var y = first.y; y <= last.y; y++) {
+        let wy = min(hi.y, f32(y + 1)) - max(lo.y, f32(y));
+        for (var x = first.x; x <= last.x; x++) {
+            let wx = min(hi.x, f32(x + 1)) - max(lo.x, f32(x));
+            let texel = vec2<f32>(clamp(vec2<i32>(x, y), vec2<i32>(0), size - 1)) + 0.5;
+            sum += wx * wy * textureSampleLevel(image_texture, texture_sampler, texel / vec2<f32>(size), 0.0).r;
+        }
+    }
+    return sum / (props.ratio.x * props.ratio.y);
+}
+
 @fragment
 fn main(in: FragmentInput) -> @location(0) vec4<f32> {
+    if (props.ratio.x > 0.0) {
+        return vec4<f32>(area(in.position.xy), 1.0, 1.0, 1.0);
+    }
+
     if (props.sigma < 0.01) {
         return vec4<f32>(textureSampleLevel(image_texture, texture_sampler, in.tex_coord, 0.0).r, 1.0, 1.0, 1.0);
     }

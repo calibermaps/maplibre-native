@@ -120,16 +120,21 @@ private:
     LayerTweakerPtr textureTweaker;
 
     // The render targets of one of the blurs that polygons are drawn with, with heatmap-geometry-mode
-    // polygon. Polygon coverage is drawn into `coverage`, blurred across into `blur` and down into
-    // `blurred`, then added into renderTarget.
+    // polygon. Polygons are drawn into `area`, averaged down into `coverage`, blurred across into
+    // `blur` and down into `blurred`, then added into renderTarget. A blur whose polygons are drawn at
+    // its own size has no `area`, and polygons are drawn straight into `coverage`.
     struct PolygonBlurTargets {
-        // How many times smaller than the screen the textures are.
+        // How many times smaller than the screen the coverage and blur textures are.
         int scale = 0;
+        RenderTargetPtr area;
         RenderTargetPtr coverage;
         RenderTargetPtr blur;
         RenderTargetPtr blurred;
         // The tweaker of the tile layer group that polygons are drawn into.
         LayerTweakerPtr tweaker;
+
+        // The target that polygons are drawn into.
+        const RenderTargetPtr& polygonTarget() const { return area ? area : coverage; }
     };
     std::vector<PolygonBlurTargets> polygonBlurTargets;
 };

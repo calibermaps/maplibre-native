@@ -107,11 +107,38 @@ layout(set = LAYER_SET_INDEX, binding = idHeatmapBlurPropsUBO) uniform HeatmapBl
     vec2 step;
     float sigma;
     float pad1;
+    vec2 pad2;
+    vec2 ratio;
 } props;
 
 layout(set = DRAWABLE_IMAGE_SET_INDEX, binding = 0) uniform sampler2D image_sampler;
 
+// The mean of the image over the footprint of this texel, props.ratio texels of the image on each
+// side, with each texel of the image weighted by how much of it the footprint covers.
+float area() {
+    const vec2 lo = (gl_FragCoord.xy - 0.5) * props.ratio;
+    const vec2 hi = lo + props.ratio;
+    const ivec2 first = ivec2(floor(lo));
+    const ivec2 last = ivec2(ceil(hi)) - 1;
+    const ivec2 size = textureSize(image_sampler, 0);
+
+    float sum = 0.0;
+    for (int y = first.y; y <= last.y; y++) {
+        const float wy = min(hi.y, float(y + 1)) - max(lo.y, float(y));
+        for (int x = first.x; x <= last.x; x++) {
+            const float wx = min(hi.x, float(x + 1)) - max(lo.x, float(x));
+            sum += wx * wy * texelFetch(image_sampler, clamp(ivec2(x, y), ivec2(0), size - 1), 0).r;
+        }
+    }
+    return sum / (props.ratio.x * props.ratio.y);
+}
+
 void main() {
+    if (props.ratio.x > 0.0) {
+        out_color = vec4(area(), 1.0, 1.0, 1.0);
+        return;
+    }
+
     if (props.sigma < 0.01) {
         out_color = vec4(texture(image_sampler, frag_position).r, 1.0, 1.0, 1.0);
         return;

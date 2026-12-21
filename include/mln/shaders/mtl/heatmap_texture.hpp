@@ -37,9 +37,11 @@ struct alignas(16) HeatmapBlurPropsUBO {
     /*  0 */ float2 step;
     /*  8 */ float sigma;
     /* 12 */ float pad1;
-    /* 16 */
+    /* 16 */ float2 pad2;
+    /* 24 */ float2 ratio;
+    /* 32 */
 };
-static_assert(sizeof(HeatmapBlurPropsUBO) == 16, "wrong size");
+static_assert(sizeof(HeatmapBlurPropsUBO) == 2 * 16, "wrong size");
 
 )";
 
@@ -128,10 +130,34 @@ FragmentStage vertex vertexMain(thread const VertexStage vertx [[stage_in]]) {
     };
 }
 
+// The mean of the image over the footprint of this texel, props.ratio texels of the image on each
+// side, with each texel of the image weighted by how much of it the footprint covers.
+float area(const float2 fragCoord, device const HeatmapBlurPropsUBO& props, texture2d<float, access::sample> image) {
+    const float2 lo = (fragCoord - 0.5) * props.ratio;
+    const float2 hi = lo + props.ratio;
+    const int2 first = int2(floor(lo));
+    const int2 last = int2(ceil(hi)) - 1;
+    const int2 size = int2(image.get_width(), image.get_height());
+
+    float sum = 0.0;
+    for (int y = first.y; y <= last.y; y++) {
+        const float wy = min(hi.y, float(y + 1)) - max(lo.y, float(y));
+        for (int x = first.x; x <= last.x; x++) {
+            const float wx = min(hi.x, float(x + 1)) - max(lo.x, float(x));
+            sum += wx * wy * image.read(uint2(clamp(int2(x, y), int2(0), size - 1))).r;
+        }
+    }
+    return sum / (props.ratio.x * props.ratio.y);
+}
+
 half4 fragment fragmentMain(FragmentStage in [[stage_in]],
                             device const HeatmapBlurPropsUBO& props [[buffer(idHeatmapBlurPropsUBO)]],
                             texture2d<float, access::sample> image [[texture(0)]],
                             sampler image_sampler [[sampler(0)]]) {
+    if (props.ratio.x > 0.0) {
+        return half4(area(in.position.xy, props, image), 1.0, 1.0, 1.0);
+    }
+
     if (props.sigma < 0.01) {
         return half4(image.sample(image_sampler, in.pos).r, 1.0, 1.0, 1.0);
     }
