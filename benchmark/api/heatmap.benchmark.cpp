@@ -17,6 +17,7 @@
 // time per frame:
 // - load_ms: the first frame, which parses the tiles and builds the buckets;
 // - cpu_ms: the renderer's CPU time per frame (encoding and rendering);
+// - gpu_ms: the GPU time per frame, where the backend reports it;
 // - texture_MB and buffer_MB: GPU memory once the scene is drawn;
 // - covered: the share of the frame the heatmap covers, to check that the scene drew.
 
@@ -35,10 +36,15 @@
 #include <mln/util/image.hpp>
 #include <mln/util/io.hpp>
 #include <mln/util/run_loop.hpp>
+#include <mln/renderer/buckets/heatmap_bucket.hpp>
+#include <mln/renderer/layers/render_heatmap_layer.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
+#include <thread>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <functional>
 #include <sstream>
@@ -46,6 +52,12 @@
 #include <vector>
 
 using namespace mln;
+
+#if MLN_RENDER_BACKEND_METAL
+namespace mln::mtl {
+extern std::atomic<uint64_t> benchmarkGPUNanoseconds;
+} // namespace mln::mtl
+#endif
 
 namespace {
 
@@ -60,6 +72,10 @@ const std::string CachePath{"benchmark/fixtures/api/cache.db"};
 enum class Approach {
     Point,    // heatmap-geometry-mode point: every vertex a point kernel
     Geometry, // heatmap-geometry-mode line for line data, polygon for polygon data
+    // PROTOTYPES: polygon mode drawn with GL JS's blur as at its head (taps read in filtered pairs),
+    // and with mln-rs's exact edges.
+    GLJSLayers,
+    Exact,
 };
 
 const char* approachName(const Approach approach) {
@@ -68,8 +84,18 @@ const char* approachName(const Approach approach) {
             return "point";
         case Approach::Geometry:
             return "geometry";
+        case Approach::GLJSLayers:
+            return "gljs-layers";
+        case Approach::Exact:
+            return "exact";
     }
     return "";
+}
+
+// Selects the approach before a map is made.
+void selectApproach(const Approach approach) {
+    HeatmapBucket::exactPolygons = approach == Approach::Exact;
+    RenderHeatmapLayer::pairedBlurTaps = approach == Approach::GLJSLayers;
 }
 
 struct View {
@@ -199,12 +225,28 @@ double milliseconds(const std::chrono::steady_clock::duration duration) {
     return std::chrono::duration<double, std::milli>(duration).count();
 }
 
+// The GPU time of the frames drawn since the last call, in milliseconds, or NaN if the backend does
+// not report it.
+#if MLN_RENDER_BACKEND_METAL
+std::function<double()> gpuTimer = [] {
+    // Command buffers report their times once they complete, which follows the frame's wait.
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    return static_cast<double>(mtl::benchmarkGPUNanoseconds.exchange(0)) / 1e6;
+};
+#else
+std::function<double()> gpuTimer;
+#endif
+
 void renderScene(::benchmark::State& state,
                  const Dataset& dataset,
                  const View& view,
                  const Approach approach,
                  const bool byFeature) {
+    if (std::getenv("HEATMAP_BENCHMARK_VERBOSE")) {
+        std::fprintf(stderr, "%s\n", state.name().c_str());
+    }
     NetworkStatus::Set(NetworkStatus::Status::Offline);
+    selectApproach(approach);
 
     util::RunLoop loop;
     HeadlessFrontend frontend{FrameSize, PixelRatio};
@@ -241,6 +283,9 @@ void renderScene(::benchmark::State& state,
         util::write_file(std::string(directory) + "/" + name + ".png", encodePNG(image));
     }
 
+    if (gpuTimer) {
+        gpuTimer();
+    }
     double cpuTime = 0;
     gfx::RenderingStats stats;
     for (auto _ : state) {
@@ -251,6 +296,7 @@ void renderScene(::benchmark::State& state,
     const auto frames = static_cast<double>(state.iterations());
     state.counters["load_ms"] = loadTime;
     state.counters["cpu_ms"] = cpuTime / frames;
+    state.counters["gpu_ms"] = gpuTimer ? gpuTimer() / frames : NAN;
     state.counters["texture_MB"] = static_cast<double>(stats.memTextures) / 1048576.0;
     state.counters["buffer_MB"] = static_cast<double>(stats.memVertexBuffers + stats.memIndexBuffers) / 1048576.0;
     state.counters["covered"] = static_cast<double>(covered) / static_cast<double>(image.bytes() / 4);
@@ -265,7 +311,12 @@ void renderScene(::benchmark::State& state,
                 if (byFeature && dataset.radiusByFeature.empty()) {
                     continue;
                 }
-                for (const auto approach : {Approach::Point, Approach::Geometry}) {
+                for (const auto approach :
+                     {Approach::Point, Approach::Geometry, Approach::GLJSLayers, Approach::Exact}) {
+                    if (dataset.mode != "polygon" &&
+                        (approach == Approach::GLJSLayers || approach == Approach::Exact)) {
+                        continue;
+                    }
                     // Upstream's benchmark job leaves out names starting with API.
                     const auto name = "API_Heatmap/" + dataset.name + "/" + view.name + "/radius-" +
                                       (byFeature ? "by-feature" : "constant") + "/" + approachName(approach);

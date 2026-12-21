@@ -9,6 +9,7 @@
 #include <mapbox/earcut.hpp>
 
 #include <algorithm>
+#include <cstdlib>
 #include <cmath>
 #include <limits>
 
@@ -121,7 +122,8 @@ GeometryCoordinates clipRingToTile(const GeometryCoordinates& ring) {
 HeatmapBucket::HeatmapBucket(const BucketParameters& parameters,
                              const std::vector<Immutable<style::LayerProperties>>& layers)
     : mode(parameters.mode),
-      geometryMode(evaluateGeometryMode(parameters, layers)) {
+      geometryMode(evaluateGeometryMode(parameters, layers)),
+      buildsEdges(exactPolygons.load() && geometryMode == HeatmapGeometryModeType::Polygon) {
     for (const auto& layer : layers) {
         paintPropertyBinders.emplace(
             std::piecewise_construct,
@@ -132,6 +134,10 @@ HeatmapBucket::HeatmapBucket(const BucketParameters& parameters,
             std::forward_as_tuple(layer->baseImpl->id),
             std::forward_as_tuple(getEvaluated<HeatmapLayerProperties>(layer), parameters.tileID.overscaledZ));
         fillPaintPropertyBinders.emplace(
+            std::piecewise_construct,
+            std::forward_as_tuple(layer->baseImpl->id),
+            std::forward_as_tuple(getEvaluated<HeatmapLayerProperties>(layer), parameters.tileID.overscaledZ));
+        edgePaintPropertyBinders.emplace(
             std::piecewise_construct,
             std::forward_as_tuple(layer->baseImpl->id),
             std::forward_as_tuple(getEvaluated<HeatmapLayerProperties>(layer), parameters.tileID.overscaledZ));
@@ -153,6 +159,8 @@ float radiusLevel(const float radius) {
 
 } // namespace
 
+std::atomic<bool> HeatmapBucket::exactPolygons{std::getenv("MLN_HEATMAP_EXACT_POLYGONS") != nullptr};
+
 void HeatmapPolygonRadii::record(const float a, const float b) {
     // A radius that is not a number has no level, and turning it into one would be undefined.
     if (std::isnan(a) || std::isnan(b)) {
@@ -171,6 +179,7 @@ HeatmapBucket::~HeatmapBucket() {
     sharedVertices->release();
     sharedLineVertices->release();
     sharedFillVertices->release();
+    sharedEdgeVertices->release();
 }
 
 void HeatmapBucket::upload([[maybe_unused]] gfx::UploadPass& uploadPass) {
@@ -195,6 +204,11 @@ void HeatmapBucket::upload([[maybe_unused]] gfx::UploadPass& uploadPass) {
     for (auto& pair : fillPaintPropertyBinders) {
         pair.second.release();
     }
+    sharedEdgeVertices->release();
+    sharedEdgeTriangles->release();
+    for (auto& pair : edgePaintPropertyBinders) {
+        pair.second.release();
+    }
 }
 
 // Feature state can change the paint attributes of points, lines and polygons alike.
@@ -202,7 +216,8 @@ void HeatmapBucket::update(const FeatureStates& states,
                            const GeometryTileLayer& layer,
                            const std::string& layerID,
                            const ImagePositions& imagePositions) {
-    for (auto* binders : {&paintPropertyBinders, &linePaintPropertyBinders, &fillPaintPropertyBinders}) {
+    for (auto* binders :
+         {&paintPropertyBinders, &linePaintPropertyBinders, &fillPaintPropertyBinders, &edgePaintPropertyBinders}) {
         if (auto it = binders->find(layerID); it != binders->end()) {
             it->second.updateVertexVectors(states, layer, imagePositions);
             uploaded = false;
@@ -233,6 +248,11 @@ void HeatmapBucket::addFeature(const GeometryTileFeature& feature,
         addPolygons(geometry);
         for (auto& pair : fillPaintPropertyBinders) {
             pair.second.populateVertexVectors(feature, fillVertices.elements(), featureIndex, {}, {}, canonical);
+        }
+        if (buildsEdges) {
+            for (auto& pair : edgePaintPropertyBinders) {
+                pair.second.populateVertexVectors(feature, edgeVertices.elements(), featureIndex, {}, {}, canonical);
+            }
         }
         return;
     } else if (spreadsLines() && type == FeatureType::Polygon) {
@@ -402,7 +422,59 @@ void HeatmapBucket::addPolygons(const GeometryCollection& geometry) {
 
         segment.vertexLength += totalVertices;
         segment.indexLength += indices.size();
+
+        if (buildsEdges) {
+            // Outer ring counterclockwise and holes clockwise, by their signed area, so that the
+            // polygon is on the left of every edge. An edge along one of the tile's sides is left
+            // out, as in GL JS's exact prototype: the tile beside it holds the same edge the other
+            // way round, and the two strips would cancel, but only where the tiles' simplified
+            // geometries cross the side at exactly the same points.
+            for (std::size_t r = 0; r < clipped.size(); ++r) {
+                const auto& ring = clipped[r];
+                double area = 0;
+                for (std::size_t i = 0, j = ring.size() - 1; i < ring.size(); j = i++) {
+                    area += static_cast<double>(ring[j].x) * ring[i].y - static_cast<double>(ring[i].x) * ring[j].y;
+                }
+                const bool reverse = (r == 0) ? area < 0 : area > 0;
+                for (std::size_t i = 1; i < ring.size(); ++i) {
+                    const auto& a = ring[i - 1];
+                    const auto& b = ring[i];
+                    const auto onSide = [](const int16_t p, const int16_t q) {
+                        return p == q && (p == 0 || p == util::EXTENT);
+                    };
+                    if (onSide(a.x, b.x) || onSide(a.y, b.y)) {
+                        continue;
+                    }
+                    if (reverse) {
+                        addEdge(b, a);
+                    } else {
+                        addEdge(a, b);
+                    }
+                }
+            }
+        }
     }
+}
+
+void HeatmapBucket::addEdge(const Point<int16_t> start, const Point<int16_t> end) {
+    constexpr const uint16_t vertexLength = 4;
+    if (start == end) {
+        return;
+    }
+    if (edgeSegments.empty() ||
+        edgeSegments.back().vertexLength + vertexLength > std::numeric_limits<uint16_t>::max()) {
+        edgeSegments.emplace_back(edgeVertices.elements(), edgeTriangles.elements());
+    }
+    auto& segment = edgeSegments.back();
+    const auto index = static_cast<uint16_t>(segment.vertexLength);
+    edgeVertices.emplace_back(HeatmapBucket::lineVertex(start, end, 0, -1));
+    edgeVertices.emplace_back(HeatmapBucket::lineVertex(start, end, 0, 1));
+    edgeVertices.emplace_back(HeatmapBucket::lineVertex(start, end, 1, -1));
+    edgeVertices.emplace_back(HeatmapBucket::lineVertex(start, end, 1, 1));
+    edgeTriangles.emplace_back(index, index + 1, index + 2);
+    edgeTriangles.emplace_back(index + 1, index + 3, index + 2);
+    segment.vertexLength += vertexLength;
+    segment.indexLength += 6;
 }
 
 } // namespace mln

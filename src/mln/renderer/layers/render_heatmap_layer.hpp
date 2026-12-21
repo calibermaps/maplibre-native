@@ -6,6 +6,7 @@
 #include <mln/style/layers/heatmap_layer_impl.hpp>
 #include <mln/style/layers/heatmap_layer_properties.hpp>
 
+#include <atomic>
 #include <optional>
 #include <vector>
 
@@ -38,6 +39,10 @@ public:
     ~RenderHeatmapLayer() override;
 
     void markLayerRenderable(bool willRender, UniqueChangeRequestVec& changes) override;
+
+    // PROTOTYPE, for benchmarks only: read the polygon blur's taps in linearly filtered pairs, as GL
+    // JS does since its commit 23445e0.
+    static std::atomic<bool> pairedBlurTaps;
 
     /// Generate any changes needed by the layer
     void update(gfx::ShaderRegistry&,

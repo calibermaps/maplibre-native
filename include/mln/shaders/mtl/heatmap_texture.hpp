@@ -185,6 +185,24 @@ half4 fragment fragmentMain(FragmentStage in [[stage_in]],
 
     // One direction of a separable Gaussian, normalized so that a flat area keeps its value.
     const int reach = min(int(ceil(3.0 * sigma)), 32);
+    if (props.pad1 > 0.5) {
+        // PROTOTYPE: GL JS's blur, each pair of neighboring taps on a side read as one linearly
+        // filtered sample between them.
+        const float k = -0.5 / (sigma * sigma);
+        float sum = image.sample(image_sampler, in.pos).r;
+        float total = 1.0;
+        for (int i = 1; i <= reach; i += 2) {
+            const float a = float(i);
+            const float wa = exp(k * a * a);
+            const float wb = i + 1 <= reach ? exp(k * (a + 1.0) * (a + 1.0)) : 0.0;
+            const float w = wa + wb;
+            const float offset = a + wb / w;
+            sum += w * (image.sample(image_sampler, in.pos + offset * props.step).r +
+                        image.sample(image_sampler, in.pos - offset * props.step).r);
+            total += 2.0 * w;
+        }
+        return half4(sum / total, 1.0, 1.0, 1.0);
+    }
     float sum = 0.0;
     float total = 0.0;
     for (int i = -reach; i <= reach; i++) {

@@ -50,6 +50,8 @@ inline const HeatmapLayer::Impl& impl_cast(const Immutable<Layer::Impl>& impl) {
 
 } // namespace
 
+std::atomic<bool> RenderHeatmapLayer::pairedBlurTaps{false};
+
 RenderHeatmapLayer::RenderHeatmapLayer(Immutable<HeatmapLayer::Impl> _impl)
     : RenderLayer(makeMutable<HeatmapLayerProperties>(std::move(_impl))),
       unevaluated(impl_cast(baseImpl).paint.untransitioned()) {
@@ -515,7 +517,7 @@ void RenderHeatmapLayer::update(gfx::ShaderRegistry& shaders,
             continue;
         }
         const auto& bucket = static_cast<const HeatmapBucket&>(*renderData->bucket);
-        if (!bucket.fillSegments.empty() && !parentIsDrawn(tile.getOverscaledTileID())) {
+        if (!bucket.fillSegments.empty() && !bucket.buildsEdges && !parentIsDrawn(tile.getOverscaledTileID())) {
             polygonBuckets.push_back(&bucket);
         }
     }
@@ -542,6 +544,15 @@ void RenderHeatmapLayer::update(gfx::ShaderRegistry& shaders,
     gfx::ShaderPtr heatmapShader;
     gfx::ShaderPtr heatmapLineShader;
     gfx::ShaderPtr heatmapFillShader;
+    gfx::ShaderPtr heatmapEdgeShader;
+
+    // PROTOTYPE: with the exact polygon algorithm, polygons are drawn solid straight into the density
+    // texture: every polygon's share of the one "blur" is all of its weight.
+    {
+        const HeatmapFillPropsUBO solidFill = {
+            .level = 0.0f, .levels_per_doubling = 0.0f, .radius_range = {1.0f, 1.0f}};
+        tileLayerGroup->mutableUniformBuffers().createOrUpdate(idHeatmapFillPropsUBO, &solidFill, context);
+    }
 
     // Every drawable adds its kernels into the density texture.
     const auto makeBuilder = [&](const char* name, const gfx::ShaderPtr& shader) {
@@ -681,6 +692,69 @@ void RenderHeatmapLayer::update(gfx::ShaderRegistry& shaders,
                                              bucket.lineSegments.data(),
                                              bucket.lineSegments.size());
                     addDrawables(*lineBuilder, linePaintPropertyBinders, *tileLayerGroup, layerTweaker);
+                }
+            }
+
+            // PROTOTYPE: the exact polygon algorithm, solid fills and edge strips.
+            if (bucket.buildsEdges && !bucket.fillSegments.empty() && heatmapFillShaderGroup &&
+                heatmapLineShaderGroup) {
+                auto& fillBinders = bucket.fillPaintPropertyBinders.at(getID());
+                StringIDSetsPair fillUniforms;
+                auto fillVertexAttrs = readPaintAttributes(fillBinders, fillUniforms);
+                if (!heatmapFillShader) {
+                    heatmapFillShader = heatmapFillShaderGroup->getOrCreateShader(context, fillUniforms);
+                }
+                if (heatmapFillShader) {
+                    if (const auto& attr = fillVertexAttrs->set(idHeatmapPosVertexAttribute)) {
+                        attr->setSharedRawData(bucket.sharedFillVertices,
+                                               offsetof(HeatmapFillLayoutVertex, a1),
+                                               /*vertexOffset=*/0,
+                                               sizeof(HeatmapFillLayoutVertex),
+                                               gfx::AttributeDataType::Short2);
+                    }
+                    auto fillBuilder = makeBuilder("heatmapFill", heatmapFillShader);
+                    fillBuilder->setVertexAttributes(std::move(fillVertexAttrs));
+                    fillBuilder->setRawVertices({}, bucket.fillVertices.elements(), gfx::AttributeDataType::Short2);
+                    fillBuilder->setSegments(gfx::Triangles(),
+                                             bucket.sharedFillTriangles,
+                                             bucket.fillSegments.data(),
+                                             bucket.fillSegments.size());
+                    addDrawables(*fillBuilder, fillBinders, *tileLayerGroup, layerTweaker);
+                }
+
+                auto& edgeBinders = bucket.edgePaintPropertyBinders.at(getID());
+                StringIDSetsPair edgeUniforms;
+                auto edgeVertexAttrs = readPaintAttributes(edgeBinders, edgeUniforms);
+                edgeUniforms.first.insert(std::string_view{"exact_edge"});
+                // Shader variants are keyed by the attributes they read alone: an id no attribute has
+                // keeps this variant apart from the line shader's.
+                edgeUniforms.second.insert(0x7fff);
+                if (!heatmapEdgeShader) {
+                    heatmapEdgeShader = heatmapLineShaderGroup->getOrCreateShader(context, edgeUniforms);
+                }
+                if (heatmapEdgeShader && !bucket.edgeSegments.empty()) {
+                    if (const auto& attr = edgeVertexAttrs->set(idHeatmapSegmentVertexAttribute)) {
+                        attr->setSharedRawData(bucket.sharedEdgeVertices,
+                                               offsetof(HeatmapLineLayoutVertex, a1),
+                                               /*vertexOffset=*/0,
+                                               sizeof(HeatmapLineLayoutVertex),
+                                               gfx::AttributeDataType::Short4);
+                    }
+                    if (const auto& attr = edgeVertexAttrs->set(idHeatmapCornerVertexAttribute)) {
+                        attr->setSharedRawData(bucket.sharedEdgeVertices,
+                                               offsetof(HeatmapLineLayoutVertex, a2),
+                                               /*vertexOffset=*/0,
+                                               sizeof(HeatmapLineLayoutVertex),
+                                               gfx::AttributeDataType::Short2);
+                    }
+                    auto edgeBuilder = makeBuilder("heatmapEdge", heatmapEdgeShader);
+                    edgeBuilder->setVertexAttributes(std::move(edgeVertexAttrs));
+                    edgeBuilder->setRawVertices({}, bucket.edgeVertices.elements(), gfx::AttributeDataType::Short4);
+                    edgeBuilder->setSegments(gfx::Triangles(),
+                                             bucket.sharedEdgeTriangles,
+                                             bucket.edgeSegments.data(),
+                                             bucket.edgeSegments.size());
+                    addDrawables(*edgeBuilder, edgeBinders, *tileLayerGroup, layerTweaker);
                 }
             }
         }
@@ -1053,6 +1127,7 @@ void RenderHeatmapLayer::updatePolygonPasses(gfx::Context& context,
         // with a spread of a third of the radius in pixels of ground.
         auto props = groundProps;
         props.sigma = polygonBlurSigma(ladder.blurs[i].radius, pixelRatio) / static_cast<float>(blur.scale);
+        props.pad1 = pairedBlurTaps.load() ? 1.0f : 0.0f;
         props.step = {1.0f / static_cast<float>(size.width), 0.0f};
         props.axis = {1.0f, 0.0f};
         pass(blur.coverage, blur.blur, props, gfx::ColorMode::unblended());

@@ -9,6 +9,7 @@
 #include <mln/shaders/segment.hpp>
 #include <mln/style/layers/heatmap_layer_properties.hpp>
 
+#include <atomic>
 #include <limits>
 
 namespace mln {
@@ -137,14 +138,29 @@ public:
     /// The radii that the polygons of each layer are drawn with, as their binders write them.
     std::map<std::string, HeatmapPolygonRadii> polygonRadii;
 
+    // PROTOTYPE, for benchmarks only: the exact polygon algorithm of mln-rs. Each polygon is drawn
+    // solid, and each edge of its clipped rings, oriented with the polygon on its left, is a strip
+    // whose shader adds the Gaussian mass that lies across the edge. Built only when
+    // `exactPolygons` was set when the bucket was made.
+    static std::atomic<bool> exactPolygons;
+    const std::shared_ptr<LineVertexVector> sharedEdgeVertices = std::make_shared<LineVertexVector>();
+    LineVertexVector& edgeVertices = *sharedEdgeVertices;
+    const std::shared_ptr<TriangleIndexVector> sharedEdgeTriangles = std::make_shared<TriangleIndexVector>();
+    TriangleIndexVector& edgeTriangles = *sharedEdgeTriangles;
+    SegmentVector edgeSegments;
+    std::map<std::string, HeatmapBinders> edgePaintPropertyBinders;
+
     const MapMode mode;
     const style::HeatmapGeometryModeType geometryMode;
+    // PROTOTYPE: whether the bucket builds edge strips for the exact polygon algorithm.
+    const bool buildsEdges;
 
 private:
     void addPoints(const GeometryCollection&);
     void addLines(const GeometryCollection&);
     void addLineSegment(Point<int16_t> start, Point<int16_t> end);
     void addPolygons(const GeometryCollection&);
+    void addEdge(Point<int16_t> start, Point<int16_t> end);
 };
 
 } // namespace mln

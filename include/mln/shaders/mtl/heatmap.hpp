@@ -216,7 +216,18 @@ FragmentStage vertex vertexMain(thread const VertexStage vertx [[stage_in]],
 
     // The kernel is a Gaussian with sigma = radius / 3, in tile units, as for a point.
     const float sigma = radius / 3.0 * drawable.extrude_scale;
+#if defined(HAS_UNIFORM_u_exact_edge)
+    // PROTOTYPE: an edge of a polygon, as in mln-rs. The strip reaches as far as the mass across the
+    // edge stays above ZERO, at most 4 sigma (mln-rs's stripReach).
+    const float peak = max(weight * props.intensity, 0.0) * 0.3989422804014327;
+    float reach = 0.0;
+    if (peak > ZERO) {
+        const float d = sqrt(2.0 * log(peak / ZERO));
+        reach = min(sqrt(max(2.0 * log(peak / (ZERO * max(d, 1.0))), 0.0)), 4.0);
+    }
+#else
     const float reach = sqrt(max(-2.0 * log(ZERO / max(weight * props.intensity, ZERO)), 0.0));
+#endif
     const float len = length(end - start);
     const float2 dir = (end - start) / len;
     const float2 normal = float2(-dir.y, dir.x);
@@ -244,10 +255,38 @@ float erf_approx(float x) {
     return sign(x) * y;
 }
 
+#if defined(HAS_UNIFORM_u_exact_edge)
+// Owen's T(h, x / h) for h >= 0: the mass of a unit 2D Gaussian beyond a line at distance h, between
+// the perpendicular and the ray to the point x along the line. Six-point Gauss-Legendre over the
+// angle, where the integrand is smooth.
+float owensT(const float h, const float x) {
+    const float theta = atan2(x, h);
+    const float nodes[3] = {0.2386191861, 0.6612093865, 0.9324695142};
+    const float weights[3] = {0.4679139346, 0.3607615730, 0.1713244924};
+    float sum = 0.0;
+    for (int i = 0; i < 3; i++) {
+        for (int k = -1; k <= 1; k += 2) {
+            const float c = cos(0.5 * theta * (1.0 + float(k) * nodes[i]));
+            sum += weights[i] * exp(-0.5 * h * h / (c * c));
+        }
+    }
+    return sum * 0.5 * theta / 6.283185307179586;
+}
+#endif
+
 half4 fragment fragmentMain(FragmentStage in [[stage_in]],
                             device const HeatmapEvaluatedPropsUBO& props [[buffer(idHeatmapEvaluatedPropsUBO)]]) {
 #if defined(OVERDRAW_INSPECTOR)
     return half4(1.0);
+#endif
+
+#if defined(HAS_UNIFORM_u_exact_edge)
+    // The polygon is drawn solid, and this strip adds the signed mass of the triangle between the
+    // fragment and the edge that its solid fill does not account for: minus the mass beyond the
+    // edge's line within the wedge the edge spans, signed by the side of the edge the fragment is on.
+    const float h = abs(in.coord.y);
+    const float beyond = owensT(h, in.length - in.coord.x) - owensT(h, -in.coord.x);
+    return half4(-sign(in.coord.y) * in.weight * props.intensity * beyond, 1.0, 1.0, 1.0);
 #endif
 
     // The point kernel integrated along the segment, with distances in units of sigma: a Gaussian

@@ -1,3 +1,4 @@
+#include <atomic>
 #include <mln/mtl/offscreen_texture.hpp>
 #include <mln/mtl/context.hpp>
 #include <mln/mtl/renderable_resource.hpp>
@@ -8,6 +9,9 @@
 
 namespace mln {
 namespace mtl {
+
+// PROTOTYPE, for benchmarks only: the GPU time of every command buffer completed so far.
+std::atomic<uint64_t> benchmarkGPUNanoseconds{0};
 
 class OffscreenTextureResource final : public RenderableResource {
 public:
@@ -90,6 +94,11 @@ public:
 
     void swap() override {
         assert(commandBuffer);
+        // PROTOTYPE, for benchmarks only: add up the GPU time of every command buffer.
+        commandBuffer->addCompletedHandler([](MTL::CommandBuffer* buffer) {
+            const auto nanoseconds = static_cast<uint64_t>((buffer->GPUEndTime() - buffer->GPUStartTime()) * 1e9);
+            benchmarkGPUNanoseconds.fetch_add(nanoseconds);
+        });
         commandBuffer->commit();
         lastCommitted = commandBuffer;
         commandBuffer.reset();
