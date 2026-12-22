@@ -476,6 +476,10 @@ global.propertyDoc = function (propertyName, property, layerType, kind) {
             doc += '* Constant array, in which each element is any of the following constant string values:\n';
             doc += Object.keys(property.values).map(value => '  * `' + value + '`: ' + property.values[value].doc).join('\n') + '\n';
         }
+        if (property['property-type'] === 'constant') {
+            return doc + '\nThis property takes a constant value only: it does not support expressions that depend on ' +
+                'the zoom level, on global state or on feature attributes.';
+        }
         if (property.type === 'formatted') {
             doc += '* Formatted expressions.\n';
         }

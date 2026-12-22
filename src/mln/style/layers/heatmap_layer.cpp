@@ -367,6 +367,9 @@ std::optional<Error> HeatmapLayer::setPropertyInternal(const std::string& name, 
         if (!typedValue) {
             return error;
         }
+        if (typedValue->isExpression()) {
+            return Error{"heatmap-geometry-mode must be a constant, not an expression or function"};
+        }
 
         setHeatmapGeometryMode(*typedValue);
         return std::nullopt;

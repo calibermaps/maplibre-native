@@ -35,13 +35,9 @@ using namespace style;
 namespace {
 
 // Layers share a bucket only if their layout is the same, so the first one's mode is every one's.
-HeatmapGeometryModeType evaluateGeometryMode(const BucketParameters& parameters,
-                                             const std::vector<Immutable<style::LayerProperties>>& layers) {
+HeatmapGeometryModeType layersGeometryMode(const std::vector<Immutable<style::LayerProperties>>& layers) {
     assert(!layers.empty());
-    PropertyEvaluationParameters evaluationParameters(parameters.tileID.overscaledZ);
-    evaluationParameters.globalState = parameters.globalState;
-    const auto& layout = staticImmutableCast<HeatmapLayerProperties>(layers.front())->layerImpl().layout;
-    return layout.evaluate(evaluationParameters).get<HeatmapGeometryMode>();
+    return staticImmutableCast<HeatmapLayerProperties>(layers.front())->layerImpl().geometryMode();
 }
 
 // Returns the ring ending at its first point, so that drawn as a line it goes all the way round.
@@ -121,7 +117,7 @@ GeometryCoordinates clipRingToTile(const GeometryCoordinates& ring) {
 HeatmapBucket::HeatmapBucket(const BucketParameters& parameters,
                              const std::vector<Immutable<style::LayerProperties>>& layers)
     : mode(parameters.mode),
-      geometryMode(evaluateGeometryMode(parameters, layers)) {
+      geometryMode(layersGeometryMode(layers)) {
     for (const auto& layer : layers) {
         paintPropertyBinders.emplace(
             std::piecewise_construct,

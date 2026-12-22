@@ -23,6 +23,12 @@ public:
         Layer::Impl::collectLayoutGlobalStateRefs(refs);
     }
 
+    // The style spec makes heatmap-geometry-mode a constant, so anything else is drawn as the default.
+    HeatmapGeometryModeType geometryMode() const {
+        const auto& mode = layout.get<HeatmapGeometryMode>();
+        return mode.isConstant() ? mode.asConstant() : HeatmapGeometryMode::defaultValue();
+    }
+
     HeatmapLayoutProperties::Unevaluated layout;
     HeatmapPaintProperties::Transitionable paint;
 

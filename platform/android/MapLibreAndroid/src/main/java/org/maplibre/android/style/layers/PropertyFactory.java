@@ -2817,20 +2817,6 @@ The same two overlapping squares, line and pair of points, drawn with each value
   }
 
   /**
-   * How lines and polygons contribute to the heatmap. Each feature is spread out as geometry of at most this type: a polygon contributes over its area with `polygon`, along its outlines with `line`, and at its vertices with `point`. The values follow the geometry types that the `geometry-type` expression returns, `Point`, `LineString` and `Polygon`, but are lowercase, with `line` for `LineString`.
-
-The same two overlapping squares, line and pair of points, drawn with each value:
-
-![The same features drawn with heatmap-geometry-mode set to point, line and polygon](assets/heatmap-geometry-mode.png)
-   *
-   * @param value a String value
-   * @return property wrapper around String
-   */
-  public static PropertyValue<Expression> heatmapGeometryMode(Expression value) {
-    return new LayoutPropertyValue<>("heatmap-geometry-mode", value);
-  }
-
-  /**
    * The distance from the corner that will be cut and replaced with rounded corner.
    *
    * @param value a Float value

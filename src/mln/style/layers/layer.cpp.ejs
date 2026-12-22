@@ -307,8 +307,11 @@ std::optional<Error> <%- camelize(type) %>Layer::setPropertyInternal(const std::
         const dataDriven = property['property-type'] === 'data-driven' || property['property-type'] === 'cross-faded-data-driven';
         const convertTokens = property.name === 'icon-image' || property.name === 'text-field';
         const conversion = `const auto& typedValue = convert<${propertyValueType(property)}>(value, error, ${dataDriven}, ${convertTokens})`;
-        conversions[conversion] = conversions[conversion] || [];
-        conversions[conversion].push(property);
+        // A property the style spec makes a constant gets a block of its own, which turns expressions away.
+        const constant = property['property-type'] === 'constant';
+        const key = `${conversion}|${constant}`;
+        conversions[key] = conversions[key] || {conversion, constant, properties: []};
+        conversions[key].properties.push(property);
     }
     const reduceConditions = (total, e) => {
         const splitter = ' || ';
@@ -320,14 +323,19 @@ std::optional<Error> <%- camelize(type) %>Layer::setPropertyInternal(const std::
     }
 -%>
 <% for (const key in conversions) {
-    const properties = conversions[key];
+    const {conversion, constant, properties} = conversions[key];
 -%>
     if (<%- properties.map(p => `property == Property::${camelize(p.name)}`).reduce(reduceConditions) %>) {
         Error error;
-        <%- split120Line(key) %>;
+        <%- split120Line(conversion) %>;
         if (!typedValue) {
             return error;
         }
+<% if (constant) { -%>
+        if (typedValue->isExpression()) {
+            return Error{"<%- properties.map(p => p.name).join(', ') %> must be a constant, not an expression or function"};
+        }
+<% } -%>
 <% if (properties.length == 1) { %>
         set<%- camelize(properties[0].name) %>(*typedValue);
         return std::nullopt;

@@ -431,10 +431,7 @@ void RenderHeatmapLayer::update(gfx::ShaderRegistry& shaders,
     const auto pixelRatio = paintParameters.pixelRatio;
     const auto screenSize = Size{static_cast<uint32_t>(std::lround(viewportSize.width * pixelRatio)),
                                  static_cast<uint32_t>(std::lround(viewportSize.height * pixelRatio))};
-    const auto geometryMode = impl_cast(baseImpl)
-                                  .layout.evaluate(PropertyEvaluationParameters(static_cast<float>(state.getZoom())))
-                                  .get<HeatmapGeometryMode>();
-    const auto size = geometryMode == HeatmapGeometryModeType::Point
+    const auto size = impl_cast(baseImpl).geometryMode() == HeatmapGeometryModeType::Point
                           ? Size{viewportSize.width / 2, viewportSize.height / 2}
                           : scaledSize(screenSize, LineDensityScale);
 

@@ -186,4 +186,25 @@ TEST(StyleConversion, HeatmapGeometryMode) {
     const JSValue unknown("area");
     EXPECT_NE(std::nullopt, layer->setProperty("heatmap-geometry-mode", Convertible(&unknown)));
     EXPECT_EQ(HeatmapGeometryModeType::Polygon, heatmap.getHeatmapGeometryMode().asConstant());
+
+    // The style spec makes the property a constant, so it takes no expression or function: the values
+    // its validation test turns away, and a global-state one.
+    for (const char* bad : {R"("Polygon")",
+                            R"(["get", "mode"])",
+                            R"(["step", ["zoom"], "point", 8, "polygon"])",
+                            R"({"stops": [[0, "point"], [8, "polygon"]]})",
+                            R"(["case", ["global-state", "areas"], "polygon", "point"])"}) {
+        JSDocument document;
+        document.Parse<0>(bad);
+        EXPECT_NE(std::nullopt,
+                  layer->setProperty("heatmap-geometry-mode", Convertible(static_cast<const JSValue*>(&document))))
+            << bad;
+        EXPECT_EQ(HeatmapGeometryModeType::Polygon, heatmap.getHeatmapGeometryMode().asConstant()) << bad;
+    }
+
+    // The property is written back as a layout property.
+    const auto serialized = layer->serialize();
+    const auto& layout = *serialized.getObject()->at("layout").getObject();
+    EXPECT_EQ(Value{std::string{"polygon"}}, layout.at("heatmap-geometry-mode"));
+    EXPECT_EQ(Value{std::string{"polygon"}}, layer->getProperty("heatmap-geometry-mode").getValue());
 }
