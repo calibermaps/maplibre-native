@@ -45,16 +45,14 @@ std::unique_ptr<HeatmapBucket> makeBucket(const std::string& geometryMode, const
     return std::make_unique<HeatmapBucket>(parameters, std::vector<Immutable<style::LayerProperties>>{properties});
 }
 
+// Adds a feature as the tile `canonical` holds it, by default one with tiles below it.
 void addFeature(HeatmapBucket& bucket,
                 FeatureType type,
                 const GeometryCollection& geometry,
-                const PropertyMap& properties = {}) {
-    bucket.addFeature(StubGeometryTileFeature{{}, type, geometry.clone(), properties},
-                      geometry,
-                      {},
-                      PatternLayerMap(),
-                      0,
-                      CanonicalTileID(0, 0, 0));
+                const PropertyMap& properties = {},
+                const CanonicalTileID& canonical = CanonicalTileID(1, 0, 0)) {
+    bucket.addFeature(
+        StubGeometryTileFeature{{}, type, geometry.clone(), properties}, geometry, {}, PatternLayerMap(), 0, canonical);
 }
 
 // The segments of the bucket's line quads, from the ends that each quad's corners carry.
@@ -195,6 +193,14 @@ TEST(HeatmapBucket, LineSegmentsAreClippedToTheTile) {
     addFeature(*bucket, FeatureType::LineString, {{{300, 300}, {300, 300}}});
 
     EXPECT_EQ((std::vector<Segment>{{0, 100, 100, 100}, {0, 100, 0, 200}, {100, 0, 200, 0}}), segmentEnds(*bucket));
+}
+
+TEST(HeatmapBucket, LineSegmentsAlongTheSouthEdgeOfTheWorldAreKept) {
+    // The bottom row of tiles has no tile below it to draw a segment along its bottom edge.
+    constexpr int16_t extent = util::EXTENT;
+    auto bucket = makeBucket("line");
+    addFeature(*bucket, FeatureType::LineString, {{{100, extent}, {200, extent}}}, {}, CanonicalTileID(1, 0, 1));
+    EXPECT_EQ((std::vector<Segment>{{100, extent, 200, extent}}), segmentEnds(*bucket));
 }
 
 // The radii that the polygon blurs are chosen from: each radius sets the levels around it, and a

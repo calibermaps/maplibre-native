@@ -228,9 +228,9 @@ void HeatmapBucket::addFeature(const GeometryTileFeature& feature,
         for (const auto& ring : geometry) {
             rings.push_back(util::closeRing(ring));
         }
-        addLines(rings);
+        addLines(rings, canonical);
     } else if (spreadsLines() && type == FeatureType::LineString) {
-        addLines(geometry);
+        addLines(geometry, canonical);
     } else {
         addPoints(geometry);
         for (auto& pair : paintPropertyBinders) {
@@ -295,9 +295,12 @@ void HeatmapBucket::addPoints(const GeometryCollection& geometry) {
 // Adds one quad per segment of each line, clipped to the tile. Joins need no geometry of their own:
 // the kernel integrated along a line is the sum of its integrals along the segments. A segment
 // along the tile's right or bottom edge is left out by the clipping: the tile beside it holds the
-// same segment on its left or top edge, so it is drawn once rather than by both tiles.
-void HeatmapBucket::addLines(const GeometryCollection& geometry) {
-    for (const auto& line : util::clipLines(geometry, 0, 0, util::EXTENT, util::EXTENT)) {
+// same segment on its left or top edge, so it is drawn once rather than by both tiles. The bottom
+// row of tiles has none below it, so there a segment along the bottom edge is kept, as in GL JS.
+void HeatmapBucket::addLines(const GeometryCollection& geometry, const CanonicalTileID& canonical) {
+    const bool bottomRow = canonical.y == (1u << canonical.z) - 1;
+    const auto bottom = static_cast<int16_t>(bottomRow ? util::EXTENT + 1 : util::EXTENT);
+    for (const auto& line : util::clipLines(geometry, 0, 0, util::EXTENT, bottom)) {
         for (std::size_t i = 1; i < line.size(); ++i) {
             addLineSegment(line[i - 1], line[i]);
         }
