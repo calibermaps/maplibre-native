@@ -21,7 +21,7 @@ void main() {
 )";
     static constexpr const char* fragment = R"(in highp vec2 v_pos;
 in highp vec2 v_ndc;
-uniform sampler2D u_image;
+uniform highp sampler2D u_image;
 
 layout (std140) uniform HeatmapBlurPropsUBO {
     highp vec2 u_step;
@@ -33,6 +33,8 @@ layout (std140) uniform HeatmapBlurPropsUBO {
     highp vec2 u_ground_to_clip_w;
     highp vec2 u_half_size;
     highp vec4 u_clip_to_ground_w;
+    highp vec2 u_image_share;
+    highp vec2 u_screen_share;
 };
 
 // The mean of u_image over the footprint of this texel, u_ratio texels of u_image on each side,
@@ -58,13 +60,13 @@ highp float area() {
 // How many screen pixels a pixel of ground spans here, across the screen in x and down it in y: the
 // spread, along each screen axis, of a circle on the ground one pixel across. Off the ground, past
 // the horizon, it is 0.
-highp vec2 groundScale() {
-    highp float inverse_w = dot(u_clip_to_ground_w.xyz, vec3(v_ndc, 1.0));
+highp vec2 groundScale(highp vec2 ndc) {
+    highp float inverse_w = dot(u_clip_to_ground_w.xyz, vec3(ndc, 1.0));
     if (inverse_w <= 0.0) {
         return vec2(0.0);
     }
-    highp vec2 across = (u_ground_to_clip.xy - v_ndc.x * u_ground_to_clip_w) * inverse_w * u_half_size.x;
-    highp vec2 down = (u_ground_to_clip.zw - v_ndc.y * u_ground_to_clip_w) * inverse_w * u_half_size.y;
+    highp vec2 across = (u_ground_to_clip.xy - ndc.x * u_ground_to_clip_w) * inverse_w * u_half_size.x;
+    highp vec2 down = (u_ground_to_clip.zw - ndc.y * u_ground_to_clip_w) * inverse_w * u_half_size.y;
     return vec2(length(across), length(down));
 }
 
@@ -74,18 +76,24 @@ void main() {
         return;
     }
 
+    // Where the pixel is in the texture that is read, and on the screen. The textures have a margin
+    // around the screen, so past its edges the screen position runs on past -1 and 1; there the
+    // ground scale is taken to be the one at the nearest edge of the screen.
+    highp vec2 pos = (v_pos - 0.5) * u_image_share + 0.5;
+    highp vec2 ndc = clamp(v_ndc * u_screen_share, -1.0, 1.0);
+
     // A copy, as for the quads that add each blur into the density texture.
     if (u_sigma <= 0.0) {
-        fragColor = vec4(texture(u_image, v_pos).r, 1.0, 1.0, 1.0);
+        fragColor = vec4(texture(u_image, pos).r, 1.0, 1.0, 1.0);
         return;
     }
 
     // The spread follows the ground: it is wider where a pixel of ground spans more of the screen.
     // Below 0.15 texels a neighbor's weight is under 1e-9, so a copy is exact, and the first tap's
     // weight can no longer round to 0 and make a pair's offset 0 / 0.
-    highp float sigma = u_sigma * dot(groundScale(), u_axis);
+    highp float sigma = u_sigma * dot(groundScale(ndc), u_axis);
     if (!(sigma >= 0.15)) { // also a spread that is not a number
-        fragColor = vec4(texture(u_image, v_pos).r, 1.0, 1.0, 1.0);
+        fragColor = vec4(texture(u_image, pos).r, 1.0, 1.0, 1.0);
         return;
     }
 
@@ -93,7 +101,7 @@ void main() {
     // pair of neighboring taps on a side is read as one linearly filtered sample between them.
     int reach = min(int(ceil(3.0 * sigma)), 32);
     highp float k = -0.5 / (sigma * sigma);
-    highp float sum = texture(u_image, v_pos).r;
+    highp float sum = texture(u_image, pos).r;
     highp float total = 1.0;
     for (int i = 1; i <= reach; i += 2) {
         highp float a = float(i);
@@ -101,7 +109,7 @@ void main() {
         highp float wb = i + 1 <= reach ? exp(k * (a + 1.0) * (a + 1.0)) : 0.0;
         highp float w = wa + wb;
         highp float offset = a + wb / w;
-        sum += w * (texture(u_image, v_pos + offset * u_step).r + texture(u_image, v_pos - offset * u_step).r);
+        sum += w * (texture(u_image, pos + offset * u_step).r + texture(u_image, pos - offset * u_step).r);
         total += 2.0 * w;
     }
 

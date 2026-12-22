@@ -38,6 +38,21 @@ struct HeatmapPolygonBlurLadder {
     bool operator==(const HeatmapPolygonBlurLadder&) const = default;
 };
 
+/// The sizes of the textures of one heatmap polygon blur. They hold the screen in their middle and
+/// around it a margin as wide as the blur reaches, so that what lies just past an edge of the screen
+/// spreads onto it.
+struct HeatmapPolygonTextureSizes {
+    /// How many times larger than the screen's physical pixels the coverage and blur textures' texels are.
+    int scale = 0;
+    /// The size of the coverage and blur textures, margin included.
+    Size size;
+    /// The size of the texture that polygons are drawn into before they are averaged down to the
+    /// coverage texture, or empty where they are drawn straight into it.
+    Size areaSize;
+    /// The part of each texture's width and height that the screen takes up.
+    std::array<float, 2> screenShare{1.0f, 1.0f};
+};
+
 /// Returns the blurs that a heatmap layer's polygons are drawn with, with heatmap-geometry-mode polygon,
 /// from `radius` and the radii recorded in `buckets` for the layer `layerID`. `screenLength` is the
 /// longer side of the screen in logical pixels.
@@ -82,13 +97,15 @@ private:
     /// Add or remove every render target of the layer, in the order they must render in.
     void activateRenderTargets(bool activate, UniqueChangeRequestVec& changes);
 
-    /// Set up or resize the render targets of the polygon blurs, one set for each of `scales`, how
-    /// many times smaller than the screen each blur's textures are, and release those of blurs no
-    /// longer drawn. `screenSize` is in physical pixels.
+    /// Set up or resize the render targets of the polygon blurs, one set for each of `sizes`, and
+    /// release those of blurs no longer drawn.
     void updatePolygonTargets(gfx::Context&,
-                              const Size& screenSize,
-                              const std::vector<int>& scales,
+                              const std::vector<HeatmapPolygonTextureSizes>& sizes,
                               UniqueChangeRequestVec&);
+
+    /// Remove the layer groups that add polygon blurs into the density texture, from the one of blur
+    /// `first` on.
+    void removePolygonCompositeGroups(std::size_t first);
 
     /// Set up the quads that average and blur each blur's polygon coverage and add it into the density
     /// texture, for the blurs of `ladder`. They are built again only when the blurs' targets change.
@@ -149,6 +166,8 @@ private:
     struct PolygonBlurTargets {
         // How many times smaller than the screen the coverage and blur textures are.
         int scale = 0;
+        // The part of each texture's width and height that the screen takes up.
+        std::array<float, 2> screenShare{1.0f, 1.0f};
         RenderTargetPtr area;
         RenderTargetPtr coverage;
         RenderTargetPtr blur;

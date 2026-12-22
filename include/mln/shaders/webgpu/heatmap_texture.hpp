@@ -133,6 +133,8 @@ struct HeatmapBlurPropsUBO {
     ground_to_clip_w: vec2<f32>,
     half_size: vec2<f32>,
     clip_to_ground_w: vec4<f32>,
+    image_share: vec2<f32>,
+    screen_share: vec2<f32>,
 };
 
 @group(0) @binding(4) var<uniform> props: HeatmapBlurPropsUBO;
@@ -181,24 +183,30 @@ fn main(in: FragmentInput) -> @location(0) vec4<f32> {
         return vec4<f32>(area(in.position.xy), 1.0, 1.0, 1.0);
     }
 
+    // Where the pixel is in the texture that is read, and on the screen. The textures have a margin
+    // around the screen, so past its edges the screen position runs on past -1 and 1; there the
+    // ground scale is taken to be the one at the nearest edge of the screen.
+    let pos = (in.tex_coord - 0.5) * props.image_share + 0.5;
+    let ndc = clamp(in.ndc * props.screen_share, vec2<f32>(-1.0), vec2<f32>(1.0));
+
     // A copy, as for the quads that add each blur into the density texture.
     if (props.sigma <= 0.0) {
-        return vec4<f32>(textureSampleLevel(image_texture, texture_sampler, in.tex_coord, 0.0).r, 1.0, 1.0, 1.0);
+        return vec4<f32>(textureSampleLevel(image_texture, texture_sampler, pos, 0.0).r, 1.0, 1.0, 1.0);
     }
 
     // The spread follows the ground: it is wider where a pixel of ground spans more of the screen.
     // Below 0.15 texels a neighbor's weight is under 1e-9, so a copy is exact, and the first tap's
     // weight can no longer round to 0 and make a pair's offset 0 / 0.
-    let sigma = props.sigma * dot(groundScale(in.ndc), props.axis);
+    let sigma = props.sigma * dot(groundScale(ndc), props.axis);
     if (!(sigma >= 0.15)) { // also a spread that is not a number
-        return vec4<f32>(textureSampleLevel(image_texture, texture_sampler, in.tex_coord, 0.0).r, 1.0, 1.0, 1.0);
+        return vec4<f32>(textureSampleLevel(image_texture, texture_sampler, pos, 0.0).r, 1.0, 1.0, 1.0);
     }
 
     // One direction of a separable Gaussian, normalized so that a flat area keeps its value. Each
     // pair of neighboring taps on a side is read as one linearly filtered sample between them.
     let reach = min(i32(ceil(3.0 * sigma)), 32);
     let k = -0.5 / (sigma * sigma);
-    var sum = textureSampleLevel(image_texture, texture_sampler, in.tex_coord, 0.0).r;
+    var sum = textureSampleLevel(image_texture, texture_sampler, pos, 0.0).r;
     var total = 1.0;
     for (var i = 1; i <= reach; i += 2) {
         let a = f32(i);
@@ -206,8 +214,8 @@ fn main(in: FragmentInput) -> @location(0) vec4<f32> {
         let wb = select(0.0, exp(k * (a + 1.0) * (a + 1.0)), i + 1 <= reach);
         let w = wa + wb;
         let offset = a + wb / w;
-        sum += w * (textureSampleLevel(image_texture, texture_sampler, in.tex_coord + offset * props.step, 0.0).r +
-                    textureSampleLevel(image_texture, texture_sampler, in.tex_coord - offset * props.step, 0.0).r);
+        sum += w * (textureSampleLevel(image_texture, texture_sampler, pos + offset * props.step, 0.0).r +
+                    textureSampleLevel(image_texture, texture_sampler, pos - offset * props.step, 0.0).r);
         total += 2.0 * w;
     }
 

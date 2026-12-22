@@ -43,9 +43,11 @@ struct alignas(16) HeatmapBlurPropsUBO {
     /* 48 */ float2 ground_to_clip_w;
     /* 56 */ float2 half_size;
     /* 64 */ float4 clip_to_ground_w;
-    /* 80 */
+    /* 80 */ float2 image_share;
+    /* 88 */ float2 screen_share;
+    /* 96 */
 };
-static_assert(sizeof(HeatmapBlurPropsUBO) == 5 * 16, "wrong size");
+static_assert(sizeof(HeatmapBlurPropsUBO) == 6 * 16, "wrong size");
 
 )";
 
@@ -177,24 +179,30 @@ half4 fragment fragmentMain(FragmentStage in [[stage_in]],
         return half4(area(in.position.xy, props, image), 1.0, 1.0, 1.0);
     }
 
+    // Where the pixel is in the texture that is read, and on the screen. The textures have a margin
+    // around the screen, so past its edges the screen position runs on past -1 and 1; there the
+    // ground scale is taken to be the one at the nearest edge of the screen.
+    const float2 pos = (in.pos - 0.5) * props.image_share + 0.5;
+    const float2 ndc = clamp(in.ndc * props.screen_share, -1.0, 1.0);
+
     // A copy, as for the quads that add each blur into the density texture.
     if (props.sigma <= 0.0) {
-        return half4(image.sample(image_sampler, in.pos).r, 1.0, 1.0, 1.0);
+        return half4(image.sample(image_sampler, pos).r, 1.0, 1.0, 1.0);
     }
 
     // The spread follows the ground: it is wider where a pixel of ground spans more of the screen.
     // Below 0.15 texels a neighbor's weight is under 1e-9, so a copy is exact, and the first tap's
     // weight can no longer round to 0 and make a pair's offset 0 / 0.
-    const float sigma = props.sigma * dot(groundScale(in.ndc, props), props.axis);
+    const float sigma = props.sigma * dot(groundScale(ndc, props), props.axis);
     if (!(sigma >= 0.15)) { // also a spread that is not a number
-        return half4(image.sample(image_sampler, in.pos).r, 1.0, 1.0, 1.0);
+        return half4(image.sample(image_sampler, pos).r, 1.0, 1.0, 1.0);
     }
 
     // One direction of a separable Gaussian, normalized so that a flat area keeps its value. Each
     // pair of neighboring taps on a side is read as one linearly filtered sample between them.
     const int reach = min(int(ceil(3.0 * sigma)), 32);
     const float k = -0.5 / (sigma * sigma);
-    float sum = image.sample(image_sampler, in.pos).r;
+    float sum = image.sample(image_sampler, pos).r;
     float total = 1.0;
     for (int i = 1; i <= reach; i += 2) {
         const float a = float(i);
@@ -202,8 +210,8 @@ half4 fragment fragmentMain(FragmentStage in [[stage_in]],
         const float wb = i + 1 <= reach ? exp(k * (a + 1.0) * (a + 1.0)) : 0.0;
         const float w = wa + wb;
         const float offset = a + wb / w;
-        sum += w * (image.sample(image_sampler, in.pos + offset * props.step).r +
-                    image.sample(image_sampler, in.pos - offset * props.step).r);
+        sum += w * (image.sample(image_sampler, pos + offset * props.step).r +
+                    image.sample(image_sampler, pos - offset * props.step).r);
         total += 2.0 * w;
     }
 
