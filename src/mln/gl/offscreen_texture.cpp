@@ -24,8 +24,14 @@ public:
     ~OffscreenTextureResource() noexcept override = default;
 
     void bind() override {
+        assert(texture);
+        // The texture may have been given a new size since it was made: make it and its framebuffer again
+        // at that size, as the Metal, Vulkan and WebGPU offscreen textures do.
+        if (framebuffer && framebuffer->size != texture->getSize()) {
+            framebuffer.reset();
+        }
         if (!framebuffer) {
-            assert(texture);
+            size = texture->getSize();
             texture->create();
             framebuffer = context.createFramebuffer(*texture);
         } else {
@@ -50,7 +56,7 @@ public:
 
 private:
     gl::Context& context;
-    const Size size;
+    Size size;
     gfx::Texture2DPtr texture;
     const gfx::TextureChannelDataType type;
     std::optional<gl::Framebuffer> framebuffer;
