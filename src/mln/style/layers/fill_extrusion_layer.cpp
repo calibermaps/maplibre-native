@@ -450,15 +450,22 @@ std::optional<Error> FillExtrusionLayer::setPropertyInternal(const std::string& 
         setFillExtrusionColor(*typedValue);
         return std::nullopt;
     }
-    if (property == Property::FillExtrusionOpacity) {
+    if (property == Property::FillExtrusionOpacity || property == Property::FillExtrusionRoundedCornerDistance) {
         Error error;
         const auto& typedValue = convert<PropertyValue<float>>(value, error, false, false);
         if (!typedValue) {
             return error;
         }
 
-        setFillExtrusionOpacity(*typedValue);
-        return std::nullopt;
+        if (property == Property::FillExtrusionOpacity) {
+            setFillExtrusionOpacity(*typedValue);
+            return std::nullopt;
+        }
+
+        if (property == Property::FillExtrusionRoundedCornerDistance) {
+            setFillExtrusionRoundedCornerDistance(*typedValue);
+            return std::nullopt;
+        }
     }
     if (property == Property::FillExtrusionPattern) {
         Error error;
@@ -498,19 +505,6 @@ std::optional<Error> FillExtrusionLayer::setPropertyInternal(const std::string& 
         }
 
         setFillExtrusionVerticalGradient(*typedValue);
-        return std::nullopt;
-    }
-    if (property == Property::FillExtrusionRoundedCornerDistance) {
-        Error error;
-        const auto& typedValue = convert<PropertyValue<float>>(value, error, false, false);
-        if (!typedValue) {
-            return error;
-        }
-        if (typedValue->isExpression()) {
-            return Error{"fill-extrusion-rounded-corner-distance must be a constant, not an expression or function"};
-        }
-
-        setFillExtrusionRoundedCornerDistance(*typedValue);
         return std::nullopt;
     }
 

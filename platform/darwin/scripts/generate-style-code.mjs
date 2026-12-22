@@ -387,6 +387,12 @@ function withoutImages(doc) {
     return doc.replace(/(\n\s*\n[^\n]*:)?\s*!\[[^\]]*\]\([^)]*\)/g, '').trim();
 }
 
+// Whether a property takes a constant value only, as the style spec says for `property-type: constant`.
+// fill-extrusion-rounded-corner-distance shipped taking expressions (iOS 6.0.0) and keeps doing so.
+global.takesConstantOnly = function (property) {
+    return property['property-type'] === 'constant' && property.name !== 'fill-extrusion-rounded-corner-distance';
+};
+
 global.propertyDoc = function (propertyName, property, layerType, kind) {
     // Match references to other property names & values.
     // Requires the format 'When `foo` is set to `bar`,'.
@@ -482,7 +488,7 @@ global.propertyDoc = function (propertyName, property, layerType, kind) {
             doc += '* Constant array, in which each element is any of the following constant string values:\n';
             doc += Object.keys(property.values).map(value => '  * `' + value + '`: ' + property.values[value].doc).join('\n') + '\n';
         }
-        if (property['property-type'] === 'constant') {
+        if (takesConstantOnly(property)) {
             return doc + '\nThis property takes a constant value only: it does not support expressions that depend on ' +
                 'the zoom level, on global state or on feature attributes.';
         }

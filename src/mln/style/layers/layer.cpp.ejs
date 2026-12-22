@@ -308,7 +308,8 @@ std::optional<Error> <%- camelize(type) %>Layer::setPropertyInternal(const std::
         const convertTokens = property.name === 'icon-image' || property.name === 'text-field';
         const conversion = `const auto& typedValue = convert<${propertyValueType(property)}>(value, error, ${dataDriven}, ${convertTokens})`;
         // A property the style spec makes a constant gets a block of its own, which turns expressions away.
-        const constant = property['property-type'] === 'constant';
+        // fill-extrusion-rounded-corner-distance shipped taking expressions (Android 13.0.0, iOS 6.0.0) and keeps doing so.
+        const constant = property['property-type'] === 'constant' && property.name !== 'fill-extrusion-rounded-corner-distance';
         const key = `${conversion}|${constant}`;
         conversions[key] = conversions[key] || {conversion, constant, properties: []};
         conversions[key].properties.push(property);
