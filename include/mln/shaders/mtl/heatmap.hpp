@@ -43,9 +43,12 @@ struct alignas(16) HeatmapFillPropsUBO {
     /*  0 */ float level;
     /*  4 */ float levels_per_doubling;
     /*  8 */ float2 radius_range;
-    /* 16 */
+    /* 16 */ float2 screen_share;
+    /* 24 */ float pad1;
+    /* 28 */ float pad2;
+    /* 32 */
 };
-static_assert(sizeof(HeatmapFillPropsUBO) == 16, "wrong size");
+static_assert(sizeof(HeatmapFillPropsUBO) == 2 * 16, "wrong size");
 
 )";
 
@@ -327,8 +330,12 @@ FragmentStage vertex vertexMain(thread const VertexStage vertx [[stage_in]],
         };
     }
 
+    // Shrinks the screen to the middle of the texture, which leaves the margin around it to what
+    // lies just past the screen's edges.
+    float4 position = drawable.matrix * float4(float2(vertx.pos), 0, 1);
+    position.xy *= fill.screen_share;
     return {
-        .position    = drawable.matrix * float4(float2(vertx.pos), 0, 1),
+        .position    = position,
         .weight      = weight,
         .share       = share,
     };

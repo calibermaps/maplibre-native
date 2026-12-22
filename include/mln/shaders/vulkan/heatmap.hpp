@@ -343,6 +343,9 @@ layout(set = LAYER_SET_INDEX, binding = idHeatmapFillPropsUBO) uniform HeatmapFi
     float level;
     float levels_per_doubling;
     vec2 radius_range;
+    vec2 screen_share;
+    float pad1;
+    float pad2;
 } fill;
 
 layout(location = 0) out float frag_weight;
@@ -376,6 +379,9 @@ void main() {
     }
 
     gl_Position = drawable.matrix * vec4(in_position, 0, 1);
+    // Shrinks the screen to the middle of the texture, which leaves the margin around it to what
+    // lies just past the screen's edges.
+    gl_Position.xy *= fill.screen_share;
     gl_Position.y *= -1.0;
 }
 )";

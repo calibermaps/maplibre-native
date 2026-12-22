@@ -30,6 +30,9 @@ layout (std140) uniform HeatmapFillPropsUBO {
     highp float u_level;
     highp float u_levels_per_doubling;
     highp vec2 u_radius_range;
+    highp vec2 u_screen_share;
+    lowp float fill_pad1;
+    lowp float fill_pad2;
 };
 
 // The share of this polygon's weight that the blur at u_level carries: all of it at the polygon's
@@ -66,6 +69,9 @@ highp float radius = u_radius;
     }
 
     gl_Position = u_matrix * vec4(a_pos, 0, 1);
+    // Shrinks the screen to the middle of the texture, which leaves the margin around it to what
+    // lies just past the screen's edges.
+    gl_Position.xy *= u_screen_share;
 }
 )";
     static constexpr const char* fragment = R"(layout (std140) uniform HeatmapEvaluatedPropsUBO {

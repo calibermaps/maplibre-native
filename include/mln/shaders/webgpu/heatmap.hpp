@@ -312,6 +312,9 @@ struct HeatmapFillPropsUBO {
     level: f32,
     levels_per_doubling: f32,
     radius_range: vec2<f32>,
+    screen_share: vec2<f32>,
+    pad1: f32,
+    pad2: f32,
 };
 
 struct GlobalIndexUBO {
@@ -353,6 +356,9 @@ fn main(in: VertexInput) -> VertexOutput {
 
     let pos = vec2<f32>(f32(in.position.x), f32(in.position.y));
     out.position = drawable.matrix * vec4<f32>(pos, 0.0, 1.0);
+    // Shrinks the screen to the middle of the texture, which leaves the margin around it to what
+    // lies just past the screen's edges.
+    out.position = vec4<f32>(out.position.xy * fill.screen_share, out.position.zw);
 
     return out;
 }
