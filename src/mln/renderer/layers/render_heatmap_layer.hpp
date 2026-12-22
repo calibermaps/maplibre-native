@@ -6,7 +6,9 @@
 #include <mln/style/layers/heatmap_layer_impl.hpp>
 #include <mln/style/layers/heatmap_layer_properties.hpp>
 
+#include <array>
 #include <optional>
+#include <string>
 #include <vector>
 
 namespace mln {
@@ -19,9 +21,11 @@ using HeatmapTextureLayerTweakerPtr = std::shared_ptr<HeatmapTextureLayerTweaker
 /// One of the blurs that a heatmap layer's polygons are drawn with, with heatmap-geometry-mode polygon.
 struct HeatmapPolygonBlur {
     /// The radius, in pixels, as a level of its HeatmapPolygonBlurLadder: 0 at 1 px.
-    float level;
+    float level = 0.0f;
     /// The radius, in pixels, that the blur spreads polygon edges over.
-    float radius;
+    float radius = 0.0f;
+
+    bool operator==(const HeatmapPolygonBlur&) const = default;
 };
 
 /// The blurs that a heatmap layer's polygons are drawn with in a frame.
@@ -30,7 +34,17 @@ struct HeatmapPolygonBlurLadder {
     float levelsPerDoubling = HeatmapRadiusLevelsPerDoubling;
     /// One blur for each level, from the smallest radius to the largest.
     std::vector<HeatmapPolygonBlur> blurs;
+
+    bool operator==(const HeatmapPolygonBlurLadder&) const = default;
 };
+
+/// Returns the blurs that a heatmap layer's polygons are drawn with, with heatmap-geometry-mode polygon,
+/// from `radius` and the radii recorded in `buckets` for the layer `layerID`. `screenLength` is the
+/// longer side of the screen in logical pixels.
+HeatmapPolygonBlurLadder heatmapPolygonBlurs(const PossiblyEvaluatedPropertyValue<float>& radius,
+                                             const std::vector<const HeatmapBucket*>& buckets,
+                                             const std::string& layerID,
+                                             float screenLength);
 
 class RenderHeatmapLayer final : public RenderLayer {
 public:
@@ -76,13 +90,16 @@ private:
                               const std::vector<int>& scales,
                               UniqueChangeRequestVec&);
 
-    /// Build the quads that average and blur each blur's polygon coverage and add it into the density
-    /// texture, for the blurs of `ladder`.
+    /// Set up the quads that average and blur each blur's polygon coverage and add it into the density
+    /// texture, for the blurs of `ladder`. They are built again only when the blurs' targets change.
     void updatePolygonPasses(gfx::Context&,
                              gfx::ShaderRegistry&,
                              const TransformState&,
                              const PaintParameters&,
                              const HeatmapPolygonBlurLadder& ladder);
+
+    /// Make the vertices, segments and indices of a quad over a whole texture, if not made yet.
+    void ensureTextureQuad();
 
     void layerChanged(const TransitionParameters& parameters,
                       const Immutable<style::Layer::Impl>& impl,
@@ -115,6 +132,8 @@ private:
 
     using TextureVertexVector = gfx::VertexVector<HeatmapTextureLayoutVertex>;
     std::shared_ptr<TextureVertexVector> sharedTextureVertices;
+    // The two triangles of every quad over a whole texture, uploaded once.
+    std::shared_ptr<gfx::IndexVector<gfx::Triangles>> quadIndices;
 
     // This is the layer tweaker for applying the off-screen texture to the framebuffer.
     // The inherited layer tweaker is for applying tiles to the off-screen texture.
@@ -136,8 +155,18 @@ private:
 
         // The target that polygons are drawn into.
         const RenderTargetPtr& polygonTarget() const { return area ? area : coverage; }
+
+        // Every target of the blur, in the order they render, `area` first and possibly null.
+        std::array<const RenderTargetPtr*, 4> targets() const { return {&area, &coverage, &blur, &blurred}; }
     };
     std::vector<PolygonBlurTargets> polygonBlurTargets;
+
+    // Whether the quads of the polygon passes are to be built again, as when the blurs' targets change.
+    bool polygonPassesStale = true;
+    // The ladder the polygon passes were last set up for.
+    HeatmapPolygonBlurLadder polygonPassesLadder;
+    // For each blur, whether a tile's polygon drawables are up to date; kept to save an allocation a tile.
+    std::vector<bool> polygonsUpdated;
 };
 
 } // namespace mln

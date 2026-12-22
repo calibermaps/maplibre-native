@@ -6,7 +6,16 @@
 #include <mln/util/constants.hpp>
 #include <mln/util/math.hpp>
 
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable : 4244)
+#endif
+
 #include <mapbox/earcut.hpp>
+
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
 
 #include <algorithm>
 #include <array>
@@ -41,76 +50,12 @@ HeatmapGeometryModeType layersGeometryMode(const std::vector<Immutable<style::La
     return staticImmutableCast<HeatmapLayerProperties>(layers.front())->layerImpl().geometryMode();
 }
 
-// Returns the ring ending at its first point, so that drawn as a line it goes all the way round.
-GeometryCoordinates closeRing(const GeometryCoordinates& ring) {
-    GeometryCoordinates closed = ring;
-    if (closed.size() >= 2 && closed.front() != closed.back()) {
-        closed.push_back(closed.front());
-    }
-    return closed;
-}
+// The highest level HeatmapPolygonRadii records a radius at; a larger radius is recorded at this one.
+constexpr float MaxRadiusLevel = 30.0f;
 
-// Returns the part of a closed ring between `start` and `end` on one axis, closed again, as GL JS's
-// clipGeometry clips polygons.
-GeometryCoordinates clipRingOnAxis(const GeometryCoordinates& ring,
-                                   const int16_t start,
-                                   const int16_t end,
-                                   const bool xAxis) {
-    GeometryCoordinates clipped;
-    if (ring.empty()) {
-        return clipped;
-    }
-
-    const auto position = [&](const GeometryCoordinate& p) {
-        return xAxis ? p.x : p.y;
-    };
-    const auto intersection = [&](const GeometryCoordinate& a, const GeometryCoordinate& b, const int16_t edge) {
-        const double t = static_cast<double>(edge - position(a)) / (position(b) - position(a));
-        if (xAxis) {
-            return GeometryCoordinate{edge, static_cast<int16_t>(std::round(a.y + (b.y - a.y) * t))};
-        }
-        return GeometryCoordinate{static_cast<int16_t>(std::round(a.x + (b.x - a.x) * t)), edge};
-    };
-
-    for (std::size_t i = 0; i + 1 < ring.size(); ++i) {
-        const auto& a = ring[i];
-        const auto& b = ring[i + 1];
-        const auto pa = position(a);
-        const auto pb = position(b);
-
-        if (pa < start) {
-            if (pb >= start) {
-                clipped.push_back(intersection(a, b, start));
-            }
-        } else if (pa > end) {
-            if (pb <= end) {
-                clipped.push_back(intersection(a, b, end));
-            }
-        } else {
-            clipped.push_back(a);
-        }
-        if (pb < start && pa >= start) {
-            clipped.push_back(intersection(a, b, start));
-        }
-        if (pb > end && pa <= end) {
-            clipped.push_back(intersection(a, b, end));
-        }
-    }
-
-    const auto last = position(ring.back());
-    if (last >= start && last <= end) {
-        clipped.push_back(ring.back());
-    }
-    if (!clipped.empty() && clipped.front() != clipped.back()) {
-        clipped.push_back(clipped.front());
-    }
-    return clipped;
-}
-
-// Returns the part of a ring inside the tile, as a closed ring, so that each tile draws only its own
-// part of a polygon and no part is drawn twice.
-GeometryCoordinates clipRingToTile(const GeometryCoordinates& ring) {
-    return clipRingOnAxis(clipRingOnAxis(closeRing(ring), 0, util::EXTENT, true), 0, util::EXTENT, false);
+// Returns `radius` as a level of HeatmapRadiusLevelsPerDoubling to each doubling, between 0 and MaxRadiusLevel.
+float radiusLevel(const float radius) {
+    return std::clamp(heatmapRadiusLevel(std::max(radius, 1.0f)), 0.0f, MaxRadiusLevel);
 }
 
 } // namespace
@@ -120,35 +65,31 @@ HeatmapBucket::HeatmapBucket(const BucketParameters& parameters,
     : mode(parameters.mode),
       geometryMode(layersGeometryMode(layers)) {
     for (const auto& layer : layers) {
-        paintPropertyBinders.emplace(
-            std::piecewise_construct,
-            std::forward_as_tuple(layer->baseImpl->id),
-            std::forward_as_tuple(getEvaluated<HeatmapLayerProperties>(layer), parameters.tileID.overscaledZ));
-        linePaintPropertyBinders.emplace(
-            std::piecewise_construct,
-            std::forward_as_tuple(layer->baseImpl->id),
-            std::forward_as_tuple(getEvaluated<HeatmapLayerProperties>(layer), parameters.tileID.overscaledZ));
-        fillPaintPropertyBinders.emplace(
-            std::piecewise_construct,
-            std::forward_as_tuple(layer->baseImpl->id),
-            std::forward_as_tuple(getEvaluated<HeatmapLayerProperties>(layer), parameters.tileID.overscaledZ));
-        // Both maps are keyed by layer, and their elements stay where they are.
-        auto& radii = polygonRadii[layer->baseImpl->id];
-        fillPaintPropertyBinders.at(layer->baseImpl->id).get<HeatmapRadius>()->statistics.setRecorder(&radii);
+        const auto& id = layer->baseImpl->id;
+        const auto& evaluated = getEvaluated<HeatmapLayerProperties>(layer);
+        // Lines and polygons get binders of their own only in the modes that draw them.
+        for (auto* binders : {&paintPropertyBinders,
+                              spreadsLines() ? &linePaintPropertyBinders : nullptr,
+                              fillsPolygons() ? &fillPaintPropertyBinders : nullptr}) {
+            if (binders) {
+                binders->emplace(std::piecewise_construct,
+                                 std::forward_as_tuple(id),
+                                 std::forward_as_tuple(evaluated, parameters.tileID.overscaledZ));
+            }
+        }
+        if (fillsPolygons()) {
+            // Both maps are keyed by layer, and their elements stay where they are.
+            auto& radii = polygonRadii[id];
+            fillPaintPropertyBinders.at(id).get<HeatmapRadius>()->statistics.setRecorder(&radii);
+            // A constant radius never reaches the recorder through the binder. The polygons keep it, as
+            // in GL JS, even once the layer's radius comes to depend on feature properties, until the
+            // bucket is built again.
+            if (const auto constant = evaluated.get<HeatmapRadius>().constant()) {
+                radii.record(*constant, *constant);
+            }
+        }
     }
 }
-
-namespace {
-
-/// The highest level `HeatmapPolygonRadii` records a radius at; a larger radius is recorded at this one.
-constexpr float MaxRadiusLevel = 30.0f;
-
-/// Returns `radius` as a level of `HeatmapRadiusLevelsPerDoubling` to each doubling, between 0 and `MaxRadiusLevel`.
-float radiusLevel(const float radius) {
-    return std::clamp(HeatmapRadiusLevelsPerDoubling * std::log2(std::max(radius, 1.0f)), 0.0f, MaxRadiusLevel);
-}
-
-} // namespace
 
 void HeatmapPolygonRadii::record(const float a, const float b) {
     // A radius that is not a number has no level, and turning it into one would be undefined.
@@ -194,7 +135,9 @@ void HeatmapBucket::upload([[maybe_unused]] gfx::UploadPass& uploadPass) {
     }
 }
 
-// Feature state can change the paint attributes of points, lines and polygons alike.
+// Feature state can change the paint attributes of points, lines and polygons alike. The binders mark
+// their own vertex vectors as modified, and the layout vertices do not change, so unlike other buckets
+// this one marks nothing else.
 void HeatmapBucket::update(const FeatureStates& states,
                            const GeometryTileLayer& layer,
                            const std::string& layerID,
@@ -227,16 +170,21 @@ void HeatmapBucket::addFeature(const GeometryTileFeature& feature,
                                const CanonicalTileID& canonical) {
     const auto type = feature.getType();
     if (fillsPolygons() && type == FeatureType::Polygon) {
+        const auto before = fillVertices.elements();
         addPolygons(geometry);
-        for (auto& pair : fillPaintPropertyBinders) {
-            pair.second.populateVertexVectors(feature, fillVertices.elements(), featureIndex, {}, {}, canonical);
+        // A polygon with no part in the tile adds no vertices, and its radius no blur.
+        if (fillVertices.elements() != before) {
+            for (auto& pair : fillPaintPropertyBinders) {
+                pair.second.populateVertexVectors(feature, fillVertices.elements(), featureIndex, {}, {}, canonical);
+            }
         }
         return;
-    } else if (spreadsLines() && type == FeatureType::Polygon) {
+    }
+    if (spreadsLines() && type == FeatureType::Polygon) {
         GeometryCollection rings;
         rings.reserve(geometry.size());
         for (const auto& ring : geometry) {
-            rings.push_back(closeRing(ring));
+            rings.push_back(util::closeRing(ring));
         }
         addLines(rings);
     } else if (spreadsLines() && type == FeatureType::LineString) {
@@ -364,7 +312,7 @@ void HeatmapBucket::addPolygons(const GeometryCollection& geometry) {
 
         GeometryCollection clipped;
         for (const auto& ring : polygon) {
-            auto clippedRing = clipRingToTile(ring);
+            auto clippedRing = util::clipRing(ring, 0, 0, util::EXTENT, util::EXTENT);
             if (clippedRing.size() >= 4) {
                 clipped.push_back(std::move(clippedRing));
             } else if (clipped.empty()) {

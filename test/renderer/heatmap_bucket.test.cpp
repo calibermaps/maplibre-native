@@ -3,6 +3,9 @@
 
 #include <mln/renderer/bucket_parameters.hpp>
 #include <mln/renderer/buckets/heatmap_bucket.hpp>
+#include <mln/renderer/layers/render_heatmap_layer.hpp>
+#include <mln/renderer/property_evaluation_parameters.hpp>
+#include <mln/style/expression/dsl.hpp>
 #include <mln/style/conversion/json.hpp>
 #include <mln/style/conversion/layer.hpp>
 #include <mln/style/layers/heatmap_layer_impl.hpp>
@@ -11,6 +14,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -20,25 +24,37 @@ namespace {
 
 using Segment = std::array<int16_t, 4>;
 
-// Builds a bucket for a heatmap layer with the given heatmap-geometry-mode.
-std::unique_ptr<HeatmapBucket> makeBucket(const std::string& geometryMode) {
+// Builds a bucket for a heatmap layer with the given heatmap-geometry-mode and paint properties.
+std::unique_ptr<HeatmapBucket> makeBucket(const std::string& geometryMode, const std::string& paint = "{}") {
     style::conversion::Error error;
     auto layer = style::conversion::convertJSON<std::unique_ptr<style::Layer>>(
         R"({"type": "heatmap", "id": "heatmap", "source": "s", "layout": {"heatmap-geometry-mode": ")" + geometryMode +
-            R"("}})",
+            R"("}, "paint": )" + paint + "}",
         error);
-    EXPECT_TRUE(layer) << error.message;
+    if (!layer) {
+        throw std::runtime_error(error.message);
+    }
 
+    const auto impl = staticImmutableCast<style::HeatmapLayer::Impl>(layer.value()->baseImpl);
     const Immutable<style::LayerProperties> properties = makeMutable<style::HeatmapLayerProperties>(
-        staticImmutableCast<style::HeatmapLayer::Impl>(layer.value()->baseImpl));
+        impl,
+        impl->paint.untransitioned().evaluate(PropertyEvaluationParameters(0.0f),
+                                              style::HeatmapPaintProperties::PossiblyEvaluated()));
     const BucketParameters parameters{
         .tileID = OverscaledTileID(0, 0, 0), .mode = MapMode::Static, .pixelRatio = 1.0f, .layerType = nullptr};
     return std::make_unique<HeatmapBucket>(parameters, std::vector<Immutable<style::LayerProperties>>{properties});
 }
 
-void addFeature(HeatmapBucket& bucket, FeatureType type, const GeometryCollection& geometry) {
-    bucket.addFeature(
-        StubGeometryTileFeature{type, geometry.clone()}, geometry, {}, PatternLayerMap(), 0, CanonicalTileID(0, 0, 0));
+void addFeature(HeatmapBucket& bucket,
+                FeatureType type,
+                const GeometryCollection& geometry,
+                const PropertyMap& properties = {}) {
+    bucket.addFeature(StubGeometryTileFeature{{}, type, geometry.clone(), properties},
+                      geometry,
+                      {},
+                      PatternLayerMap(),
+                      0,
+                      CanonicalTileID(0, 0, 0));
 }
 
 // The segments of the bucket's line quads, from the ends that each quad's corners carry.
@@ -186,21 +202,100 @@ TEST(HeatmapBucket, LineSegmentsAreClippedToTheTile) {
 TEST(HeatmapBucket, PolygonRadiiRecordLevels) {
     HeatmapPolygonRadii radii;
     radii.record(4.0f, 4.0f);
-    EXPECT_EQ(radii.min, 4.0f);
-    EXPECT_EQ(radii.max, 4.0f);
-    EXPECT_EQ(radii.levels, 1u << 4);
+    EXPECT_EQ(4.0f, radii.min);
+    EXPECT_EQ(4.0f, radii.max);
+    EXPECT_EQ(1u << 4, radii.levels);
 
     // From 2 to 3 px: level 2 and the levels around 2 * log2(3) = 3.17.
     radii.record(2.0f, 3.0f);
-    EXPECT_EQ(radii.min, 2.0f);
-    EXPECT_EQ(radii.levels, (1u << 2) | (1u << 3) | (1u << 4));
+    EXPECT_EQ(2.0f, radii.min);
+    EXPECT_EQ((1u << 2) | (1u << 3) | (1u << 4), radii.levels);
 
     HeatmapPolygonRadii notANumber;
     notANumber.record(std::nanf(""), std::nanf(""));
     notANumber.record(std::nanf(""), 4.0f);
-    EXPECT_EQ(notANumber.levels, 0u);
+    EXPECT_EQ(0u, notANumber.levels);
     EXPECT_TRUE(std::isinf(notANumber.min));
     EXPECT_TRUE(std::isinf(notANumber.max));
+}
+
+TEST(HeatmapBucket, PolygonRadiiRecordAConstantRadius) {
+    // A constant radius never reaches the binders' recorder, so the bucket records it when it is built:
+    // its polygons keep it if the layer's radius comes to depend on feature properties.
+    auto bucket = makeBucket("polygon", R"({"heatmap-radius": 10})");
+    const auto& radii = bucket->polygonRadii.at("heatmap");
+    EXPECT_EQ(10.0f, radii.min);
+    EXPECT_EQ(10.0f, radii.max);
+    // 2 * log2(10) = 6.64.
+    EXPECT_EQ((1u << 6) | (1u << 7), radii.levels);
+}
+
+TEST(HeatmapBucket, PolygonsOutsideTheTileRecordNoRadius) {
+    constexpr int16_t extent = util::EXTENT;
+    auto bucket = makeBucket("polygon", R"({"heatmap-radius": ["get", "r"]})");
+    addFeature(*bucket,
+               FeatureType::Polygon,
+               {{{extent + 10, 0}, {extent + 100, 0}, {extent + 100, 100}, {extent + 10, 100}, {extent + 10, 0}}},
+               {{"r", 64.0}});
+    addFeature(*bucket, FeatureType::Polygon, {{{10, 10}, {100, 10}, {100, 100}, {10, 100}, {10, 10}}}, {{"r", 4.0}});
+    EXPECT_EQ(1u << 4, bucket->polygonRadii.at("heatmap").levels);
+}
+
+TEST(HeatmapBucket, PointModeKeepsNoLineOrPolygonBinders) {
+    auto bucket = makeBucket("point");
+    EXPECT_EQ(1u, bucket->paintPropertyBinders.size());
+    EXPECT_TRUE(bucket->linePaintPropertyBinders.empty());
+    EXPECT_TRUE(bucket->fillPaintPropertyBinders.empty());
+    EXPECT_TRUE(bucket->polygonRadii.empty());
+}
+
+namespace {
+
+// The blurs for polygons whose radii lie at `levels`, each of HeatmapRadiusLevelsPerDoubling levels to
+// each doubling from 1 px, with a radius that depends on feature properties.
+HeatmapPolygonBlurLadder blursForLevels(const std::vector<int>& levels) {
+    auto bucket = makeBucket("polygon", R"({"heatmap-radius": ["get", "r"]})");
+    auto& radii = bucket->polygonRadii["heatmap"];
+    for (const int level : levels) {
+        const float radius = std::exp2(static_cast<float>(level) / HeatmapRadiusLevelsPerDoubling);
+        radii.record(radius, radius);
+    }
+    using namespace style::expression::dsl;
+    const style::PropertyExpression<float> expression(number(get("r")));
+    return heatmapPolygonBlurs(PossiblyEvaluatedPropertyValue<float>(expression), {bucket.get()}, "heatmap", 4096.0f);
+}
+
+} // namespace
+
+TEST(HeatmapBucket, PolygonBlursUpToEightLevels) {
+    // Eight levels are drawn at the levels themselves.
+    const auto eight = blursForLevels({0, 3, 4, 6, 7, 9, 10, 12});
+    EXPECT_EQ(HeatmapRadiusLevelsPerDoubling, eight.levelsPerDoubling);
+    ASSERT_EQ(8u, eight.blurs.size());
+    EXPECT_EQ(12.0f, eight.blurs.back().level);
+    EXPECT_FLOAT_EQ(64.0f, eight.blurs.back().radius);
+
+    // A ninth is too many: the ladder is spaced further apart, with no more than eight blurs from the
+    // smallest radius to the largest.
+    const auto nine = blursForLevels({0, 3, 4, 6, 7, 9, 10, 12, 13});
+    EXPECT_LT(nine.levelsPerDoubling, HeatmapRadiusLevelsPerDoubling);
+    EXPECT_LE(nine.blurs.size(), 8u);
+    EXPECT_FLOAT_EQ(1.0f, nine.blurs.front().radius);
+    EXPECT_GE(nine.blurs.back().radius, std::exp2(13.0f / HeatmapRadiusLevelsPerDoubling));
+}
+
+TEST(HeatmapBucket, PolygonBlursOfAConstantRadius) {
+    auto bucket = makeBucket("polygon");
+    const auto blurs = [&](const float radius) {
+        return heatmapPolygonBlurs(PossiblyEvaluatedPropertyValue<float>(radius), {bucket.get()}, "heatmap", 4096.0f);
+    };
+    ASSERT_EQ(1u, blurs(10.0f).blurs.size());
+    EXPECT_EQ(10.0f, blurs(10.0f).blurs.front().radius);
+    EXPECT_EQ(1.0f, blurs(0.5f).blurs.front().radius);
+    // Not a number draws no polygons; infinity a blur far past any screen, with a finite size.
+    EXPECT_TRUE(blurs(std::nanf("")).blurs.empty());
+    ASSERT_EQ(1u, blurs(std::numeric_limits<float>::infinity()).blurs.size());
+    EXPECT_TRUE(std::isfinite(blurs(std::numeric_limits<float>::infinity()).blurs.front().radius));
 }
 
 TEST(HeatmapBucket, PolygonsOverOneSegmentAreSplit) {
