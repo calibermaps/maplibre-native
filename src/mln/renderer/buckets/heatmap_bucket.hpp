@@ -149,7 +149,7 @@ private:
     bool fillsPolygons() const;
 
     void addPoints(const GeometryCollection&);
-    void addLines(const GeometryCollection&);
+    void addLines(const GeometryCollection&, const CanonicalTileID&);
     void addLineSegment(Point<int16_t> start, Point<int16_t> end);
     void addPolygons(const GeometryCollection&);
     void addLargePolygon(const GeometryCollection& rings, const std::vector<uint32_t>& indices);
