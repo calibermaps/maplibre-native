@@ -5,6 +5,7 @@
 ### ✨ New features
 
 - *...Add new stuff here...*
+- [core] Add the `heatmap-geometry-mode` layout property, which spreads heatmap lines along their length and polygons over their area or along their outline, instead of only at their vertices ([#5243](https://github.com/maplibre/maplibre-native/issues/5243)).
 - [core] Heatmap layers answer feature queries, as in GL JS: a point within the radius of a vertex.
 - [core] `heatmap-geometry-mode`, which the style spec makes a constant, accepts no expressions or functions ([#5243](https://github.com/maplibre/maplibre-native/issues/5243)).
 - [core] Add support for colorizing SDF fill patterns with `fill-color` ([#4526](https://github.com/maplibre/maplibre-native/issues/4526)).

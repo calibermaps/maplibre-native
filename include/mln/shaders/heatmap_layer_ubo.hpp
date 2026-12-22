@@ -27,5 +27,17 @@ struct alignas(16) HeatmapEvaluatedPropsUBO {
 };
 static_assert(sizeof(HeatmapEvaluatedPropsUBO) == 16);
 
+/// The blur that a pass draws heatmap polygons into, with heatmap-geometry-mode polygon. `level` is that
+/// blur's level. Each polygon adds its whole weight to the blur at its own level, less to blurs further
+/// away, and none one level away. A radius is a level at `levels_per_doubling` levels to each doubling
+/// from 1 px, clamped to `radius_range`.
+struct alignas(16) HeatmapFillPropsUBO {
+    /*  0 */ float level;
+    /*  4 */ float levels_per_doubling;
+    /*  8 */ std::array<float, 2> radius_range;
+    /* 16 */
+};
+static_assert(sizeof(HeatmapFillPropsUBO) == 16);
+
 } // namespace shaders
 } // namespace mln

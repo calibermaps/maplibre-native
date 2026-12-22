@@ -1,15 +1,94 @@
 #include <mln/layout/clip_lines.hpp>
 
+#include <algorithm>
 #include <cmath>
 
 namespace mln {
 namespace util {
+
+namespace {
+
+enum class Axis : bool {
+    X,
+    Y
+};
+
+// Returns the part of a closed ring between `start` and `end` on one axis, closed again, as GL JS's
+// clipGeometry clips polygons.
+GeometryCoordinates clipRingOnAxis(const GeometryCoordinates& ring,
+                                   const int16_t start,
+                                   const int16_t end,
+                                   const Axis axis) {
+    GeometryCoordinates clipped;
+    if (ring.empty()) {
+        return clipped;
+    }
+
+    const auto position = [&](const GeometryCoordinate& p) {
+        return axis == Axis::X ? p.x : p.y;
+    };
+    const auto intersection = [&](const GeometryCoordinate& a, const GeometryCoordinate& b, const int16_t edge) {
+        const double t = static_cast<double>(edge - position(a)) / (position(b) - position(a));
+        if (axis == Axis::X) {
+            return GeometryCoordinate{edge, static_cast<int16_t>(std::round(a.y + (b.y - a.y) * t))};
+        }
+        return GeometryCoordinate{static_cast<int16_t>(std::round(a.x + (b.x - a.x) * t)), edge};
+    };
+
+    for (std::size_t i = 0; i + 1 < ring.size(); ++i) {
+        const auto& a = ring[i];
+        const auto& b = ring[i + 1];
+        const auto pa = position(a);
+        const auto pb = position(b);
+
+        if (pa < start) {
+            if (pb >= start) {
+                clipped.push_back(intersection(a, b, start));
+            }
+        } else if (pa > end) {
+            if (pb <= end) {
+                clipped.push_back(intersection(a, b, end));
+            }
+        } else {
+            clipped.push_back(a);
+        }
+        if (pb < start && pa >= start) {
+            clipped.push_back(intersection(a, b, start));
+        }
+        if (pb > end && pa <= end) {
+            clipped.push_back(intersection(a, b, end));
+        }
+    }
+
+    const auto last = position(ring.back());
+    if (last >= start && last <= end) {
+        clipped.push_back(ring.back());
+    }
+    if (!clipped.empty() && clipped.front() != clipped.back()) {
+        clipped.push_back(clipped.front());
+    }
+    return clipped;
+}
+
+} // namespace
 
 GeometryCoordinates closeRing(GeometryCoordinates ring) {
     if (ring.size() >= 2 && ring.front() != ring.back()) {
         ring.push_back(ring.front());
     }
     return ring;
+}
+
+GeometryCoordinates clipRing(
+    const GeometryCoordinates& ring, const int16_t x1, const int16_t y1, const int16_t x2, const int16_t y2) {
+    const auto inside = [&](const GeometryCoordinate& p) {
+        return p.x >= x1 && p.x <= x2 && p.y >= y1 && p.y <= y2;
+    };
+    // Clipping a ring that lies inside the box gives back the ring itself.
+    if (std::all_of(ring.begin(), ring.end(), inside)) {
+        return closeRing(ring);
+    }
+    return clipRingOnAxis(clipRingOnAxis(closeRing(ring), x1, x2, Axis::X), y1, y2, Axis::Y);
 }
 
 GeometryCollection clipLines(

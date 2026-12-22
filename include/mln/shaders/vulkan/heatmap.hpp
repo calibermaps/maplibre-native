@@ -10,6 +10,7 @@ constexpr auto heatmapShaderPrelude = R"(
 
 #define idHeatmapDrawableUBO        idDrawableReservedVertexOnlyUBO
 #define idHeatmapEvaluatedPropsUBO  layerUBOStartId
+#define idHeatmapFillPropsUBO       (layerUBOStartId + 1)
 
 )";
 
@@ -289,6 +290,119 @@ void main() {
     const float val = frag_weight * props.intensity * across * along;
 
     out_color = vec4(val, 1.0, 1.0, 1.0);
+}
+)";
+};
+
+template <>
+struct ShaderSource<BuiltIn::HeatmapFillShader, gfx::Backend::Type::Vulkan> {
+    static constexpr const char* name = "HeatmapFillShader";
+
+    static const std::array<AttributeInfo, 3> attributes;
+    static constexpr std::array<AttributeInfo, 0> instanceAttributes{};
+    static const std::array<TextureInfo, 0> textures;
+
+    static constexpr auto prelude = heatmapShaderPrelude;
+    static constexpr auto vertex = R"(
+
+layout(location = 0) in ivec2 in_position;
+
+#if !defined(HAS_UNIFORM_u_weight)
+layout(location = 1) in vec2 in_weight;
+#endif
+
+#if !defined(HAS_UNIFORM_u_radius)
+layout(location = 2) in vec2 in_radius;
+#endif
+
+layout(push_constant) uniform Constants {
+    int ubo_index;
+} constant;
+
+struct HeatmapDrawableUBO {
+    mat4 matrix;
+    float extrude_scale;
+    // Interpolations
+    float weight_t;
+    float radius_t;
+    float pad1;
+};
+
+layout(std140, set = LAYER_SET_INDEX, binding = idHeatmapDrawableUBO) readonly buffer HeatmapDrawableUBOVector {
+    HeatmapDrawableUBO drawable_ubo[];
+} drawableVector;
+
+layout(set = LAYER_SET_INDEX, binding = idHeatmapEvaluatedPropsUBO) uniform HeatmapEvaluatedPropsUBO {
+    float weight;
+    float radius;
+    float intensity;
+    float pad1;
+} props;
+
+layout(set = LAYER_SET_INDEX, binding = idHeatmapFillPropsUBO) uniform HeatmapFillPropsUBO {
+    float level;
+    float levels_per_doubling;
+    vec2 radius_range;
+} fill;
+
+layout(location = 0) out float frag_weight;
+// The share of this polygon's weight that the blur at fill.level carries: all of it at the polygon's
+// own level, falling linearly to none one level away, so that the shares of the two levels around
+// its radius add up to the whole.
+layout(location = 1) out float frag_share;
+
+void main() {
+    const HeatmapDrawableUBO drawable = drawableVector.drawable_ubo[constant.ubo_index];
+
+#if defined(HAS_UNIFORM_u_weight)
+    const float weight = props.weight;
+#else
+    const float weight = unpack_mix_float(in_weight, drawable.weight_t);
+#endif
+
+#if defined(HAS_UNIFORM_u_radius)
+    const float radius = props.radius;
+#else
+    const float radius = unpack_mix_float(in_radius, drawable.radius_t);
+#endif
+
+    const float level = fill.levels_per_doubling * log2(clamp(radius, fill.radius_range.x, fill.radius_range.y));
+    frag_share = max(1.0 - abs(level - fill.level), 0.0);
+    frag_weight = weight;
+    if (frag_share == 0.0) {
+        // Outside the clip volume, which drops the triangles before any fragment is shaded.
+        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+        return;
+    }
+
+    gl_Position = drawable.matrix * vec4(in_position, 0, 1);
+    gl_Position.y *= -1.0;
+}
+)";
+
+    static constexpr auto fragment = R"(
+
+layout(location = 0) in float frag_weight;
+layout(location = 1) in float frag_share;
+
+layout(location = 0) out vec4 out_color;
+
+layout(set = LAYER_SET_INDEX, binding = idHeatmapEvaluatedPropsUBO) uniform HeatmapEvaluatedPropsUBO {
+    float weight;
+    float radius;
+    float intensity;
+    float pad1;
+} props;
+
+void main() {
+
+#if defined(OVERDRAW_INSPECTOR)
+    out_color = vec4(1.0);
+    return;
+#endif
+
+    // Polygon coverage, which the blur passes then spread by the kernel.
+    out_color = vec4(frag_weight * props.intensity * frag_share, 1.0, 1.0, 1.0);
 }
 )";
 };

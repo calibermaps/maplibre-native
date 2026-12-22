@@ -6,8 +6,37 @@
 #include <mln/util/constants.hpp>
 #include <mln/util/math.hpp>
 
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable : 4244)
+#endif
+
+#include <mapbox/earcut.hpp>
+
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
+
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
+
+namespace mapbox {
+namespace util {
+
+template <>
+struct nth<0, mln::GeometryCoordinate> {
+    static int64_t get(const mln::GeometryCoordinate& t) { return t.x; };
+};
+
+template <>
+struct nth<1, mln::GeometryCoordinate> {
+    static int64_t get(const mln::GeometryCoordinate& t) { return t.y; };
+};
+
+} // namespace util
+} // namespace mapbox
 
 namespace mln {
 
@@ -21,6 +50,14 @@ HeatmapGeometryModeType layersGeometryMode(const std::vector<Immutable<style::La
     return staticImmutableCast<HeatmapLayerProperties>(layers.front())->layerImpl().geometryMode();
 }
 
+// The highest level HeatmapPolygonRadii records a radius at; a larger radius is recorded at this one.
+constexpr float MaxRadiusLevel = 30.0f;
+
+// Returns `radius` as a level of HeatmapRadiusLevelsPerDoubling to each doubling, between 0 and MaxRadiusLevel.
+float radiusLevel(const float radius) {
+    return std::clamp(heatmapRadiusLevel(std::max(radius, 1.0f)), 0.0f, MaxRadiusLevel);
+}
+
 } // namespace
 
 HeatmapBucket::HeatmapBucket(const BucketParameters& parameters,
@@ -30,20 +67,48 @@ HeatmapBucket::HeatmapBucket(const BucketParameters& parameters,
     for (const auto& layer : layers) {
         const auto& id = layer->baseImpl->id;
         const auto& evaluated = getEvaluated<HeatmapLayerProperties>(layer);
-        // Lines get binders of their own only in the modes that draw them.
-        for (auto* binders : {&paintPropertyBinders, spreadsLines() ? &linePaintPropertyBinders : nullptr}) {
+        // Lines and polygons get binders of their own only in the modes that draw them.
+        for (auto* binders : {&paintPropertyBinders,
+                              spreadsLines() ? &linePaintPropertyBinders : nullptr,
+                              fillsPolygons() ? &fillPaintPropertyBinders : nullptr}) {
             if (binders) {
                 binders->emplace(std::piecewise_construct,
                                  std::forward_as_tuple(id),
                                  std::forward_as_tuple(evaluated, parameters.tileID.overscaledZ));
             }
         }
+        if (fillsPolygons()) {
+            // Both maps are keyed by layer, and their elements stay where they are.
+            auto& radii = polygonRadii[id];
+            fillPaintPropertyBinders.at(id).get<HeatmapRadius>()->statistics.setRecorder(&radii);
+            // A constant radius never reaches the recorder through the binder. The polygons keep it, as
+            // in GL JS, even once the layer's radius comes to depend on feature properties, until the
+            // bucket is built again.
+            if (const auto constant = evaluated.get<HeatmapRadius>().constant()) {
+                radii.record(*constant, *constant);
+            }
+        }
+    }
+}
+
+void HeatmapPolygonRadii::record(const float a, const float b) {
+    // A radius that is not a number has no level, and turning it into one would be undefined.
+    if (std::isnan(a) || std::isnan(b)) {
+        return;
+    }
+    min = std::min({min, a, b});
+    max = std::max({max, a, b});
+    const auto first = static_cast<int>(std::floor(radiusLevel(std::min(a, b))));
+    const auto last = static_cast<int>(std::ceil(radiusLevel(std::max(a, b))));
+    for (int level = first; level <= last; ++level) {
+        levels |= 1u << level;
     }
 }
 
 HeatmapBucket::~HeatmapBucket() {
     sharedVertices->release();
     sharedLineVertices->release();
+    sharedFillVertices->release();
 }
 
 void HeatmapBucket::upload([[maybe_unused]] gfx::UploadPass& uploadPass) {
@@ -63,16 +128,21 @@ void HeatmapBucket::upload([[maybe_unused]] gfx::UploadPass& uploadPass) {
     for (auto& pair : linePaintPropertyBinders) {
         pair.second.release();
     }
+    sharedFillVertices->release();
+    sharedFillTriangles->release();
+    for (auto& pair : fillPaintPropertyBinders) {
+        pair.second.release();
+    }
 }
 
-// Feature state can change the paint attributes of points and lines alike. The binders mark their own
-// vertex vectors as modified, and the layout vertices do not change, so unlike other buckets this one
-// marks nothing else.
+// Feature state can change the paint attributes of points, lines and polygons alike. The binders mark
+// their own vertex vectors as modified, and the layout vertices do not change, so unlike other buckets
+// this one marks nothing else.
 void HeatmapBucket::update(const FeatureStates& states,
                            const GeometryTileLayer& layer,
                            const std::string& layerID,
                            const ImagePositions& imagePositions) {
-    for (auto* binders : {&paintPropertyBinders, &linePaintPropertyBinders}) {
+    for (auto* binders : {&paintPropertyBinders, &linePaintPropertyBinders, &fillPaintPropertyBinders}) {
         if (auto it = binders->find(layerID); it != binders->end()) {
             it->second.updateVertexVectors(states, layer, imagePositions);
             uploaded = false;
@@ -81,11 +151,15 @@ void HeatmapBucket::update(const FeatureStates& states,
 }
 
 bool HeatmapBucket::hasData() const {
-    return !segments.empty() || !lineSegments.empty();
+    return !segments.empty() || !lineSegments.empty() || !fillSegments.empty();
 }
 
 bool HeatmapBucket::spreadsLines() const {
     return geometryMode == HeatmapGeometryModeType::Line || geometryMode == HeatmapGeometryModeType::Polygon;
+}
+
+bool HeatmapBucket::fillsPolygons() const {
+    return geometryMode == HeatmapGeometryModeType::Polygon;
 }
 
 void HeatmapBucket::addFeature(const GeometryTileFeature& feature,
@@ -95,6 +169,17 @@ void HeatmapBucket::addFeature(const GeometryTileFeature& feature,
                                std::size_t featureIndex,
                                const CanonicalTileID& canonical) {
     const auto type = feature.getType();
+    if (fillsPolygons() && type == FeatureType::Polygon) {
+        const auto before = fillVertices.elements();
+        addPolygons(geometry);
+        // A polygon with no part in the tile adds no vertices, and its radius no blur.
+        if (fillVertices.elements() != before) {
+            for (auto& pair : fillPaintPropertyBinders) {
+                pair.second.populateVertexVectors(feature, fillVertices.elements(), featureIndex, {}, {}, canonical);
+            }
+        }
+        return;
+    }
     if (spreadsLines() && type == FeatureType::Polygon) {
         GeometryCollection rings;
         rings.reserve(geometry.size());
@@ -217,6 +302,105 @@ float HeatmapBucket::getQueryRadius(const RenderLayer& layer) const {
         }
     }
     return HeatmapRadius::defaultValue();
+}
+
+// Triangulates the part of each polygon inside the tile. Its coverage is drawn from these triangles
+// and then blurred by the kernel.
+void HeatmapBucket::addPolygons(const GeometryCollection& geometry) {
+    for (auto& polygon : classifyRings(geometry)) {
+        // Optimize polygons with many interior rings for earcut tessellation.
+        limitHoles(polygon, 500);
+
+        GeometryCollection clipped;
+        for (const auto& ring : polygon) {
+            auto clippedRing = util::clipRing(ring, 0, 0, util::EXTENT, util::EXTENT);
+            if (clippedRing.size() >= 4) {
+                clipped.push_back(std::move(clippedRing));
+            } else if (clipped.empty()) {
+                // The outer ring is outside the tile, and so are its holes.
+                break;
+            }
+        }
+        if (clipped.empty()) {
+            continue;
+        }
+
+        std::size_t totalVertices = 0;
+        for (const auto& ring : clipped) {
+            totalVertices += ring.size();
+        }
+        constexpr std::size_t maxVertices = std::numeric_limits<uint16_t>::max();
+        const std::vector<uint32_t> indices = mapbox::earcut(clipped);
+
+        if (totalVertices > maxVertices) {
+            addLargePolygon(clipped, indices);
+            continue;
+        }
+
+        if (fillSegments.empty() || fillSegments.back().vertexLength + totalVertices > maxVertices) {
+            fillSegments.emplace_back(fillVertices.elements(), fillTriangles.elements());
+        }
+
+        auto& segment = fillSegments.back();
+        const auto index = static_cast<uint16_t>(segment.vertexLength);
+
+        for (const auto& ring : clipped) {
+            for (const auto& point : ring) {
+                fillVertices.emplace_back(HeatmapBucket::fillVertex(point));
+            }
+        }
+
+        for (std::size_t i = 0; i + 2 < indices.size(); i += 3) {
+            fillTriangles.emplace_back(static_cast<uint16_t>(index + indices[i]),
+                                       static_cast<uint16_t>(index + indices[i + 1]),
+                                       static_cast<uint16_t>(index + indices[i + 2]));
+        }
+
+        segment.vertexLength += totalVertices;
+        segment.indexLength += indices.size();
+    }
+}
+
+// A polygon with more vertices than one segment can index is drawn in parts, as GL JS's
+// fillLargeMeshArrays draws it: each triangle goes into the last segment, which takes copies of the
+// vertices the triangle uses, and a new segment is started when they no longer fit.
+void HeatmapBucket::addLargePolygon(const GeometryCollection& rings, const std::vector<uint32_t>& indices) {
+    constexpr std::size_t maxVertices = std::numeric_limits<uint16_t>::max();
+    std::vector<GeometryCoordinate> corners;
+    for (const auto& ring : rings) {
+        corners.insert(corners.end(), ring.begin(), ring.end());
+    }
+
+    // Where each corner is in the last segment, if it is there.
+    constexpr uint32_t absent = std::numeric_limits<uint32_t>::max();
+    std::vector<uint32_t> local(corners.size(), absent);
+    const auto startSegment = [&] {
+        fillSegments.emplace_back(fillVertices.elements(), fillTriangles.elements());
+        std::fill(local.begin(), local.end(), absent);
+    };
+    // A segment is started with the first triangle, so that a polygon with none leaves no empty segment.
+    bool started = false;
+
+    for (std::size_t i = 0; i + 2 < indices.size(); i += 3) {
+        const std::array<uint32_t, 3> triangle = {indices[i], indices[i + 1], indices[i + 2]};
+        const auto added = std::count_if(
+            triangle.begin(), triangle.end(), [&](const uint32_t corner) { return local[corner] == absent; });
+        if (!started || fillSegments.back().vertexLength + added > maxVertices) {
+            startSegment();
+            started = true;
+        }
+        auto& segment = fillSegments.back();
+        for (const auto corner : triangle) {
+            if (local[corner] == absent) {
+                local[corner] = static_cast<uint32_t>(segment.vertexLength++);
+                fillVertices.emplace_back(HeatmapBucket::fillVertex(corners[corner]));
+            }
+        }
+        fillTriangles.emplace_back(static_cast<uint16_t>(local[triangle[0]]),
+                                   static_cast<uint16_t>(local[triangle[1]]),
+                                   static_cast<uint16_t>(local[triangle[2]]));
+        segment.indexLength += 3;
+    }
 }
 
 } // namespace mln

@@ -9,8 +9,12 @@
 #include <mln/shaders/segment.hpp>
 #include <mln/style/layers/heatmap_layer_properties.hpp>
 
+#include <cmath>
+#include <cstdint>
+#include <limits>
 #include <map>
 #include <string>
+#include <vector>
 
 namespace mln {
 
@@ -20,6 +24,32 @@ using HeatmapBinders = PaintPropertyBinders<style::HeatmapPaintProperties::DataD
 using HeatmapLayoutVertex = gfx::Vertex<TypeList<attributes::pos>>;
 using HeatmapTextureLayoutVertex = gfx::Vertex<TypeList<attributes::pos>>;
 using HeatmapLineLayoutVertex = gfx::Vertex<TypeList<attributes::segment, attributes::corner>>;
+using HeatmapFillLayoutVertex = HeatmapTextureLayoutVertex;
+
+/// Levels to each doubling of a radius in `HeatmapPolygonRadii`: level `k` is `2 ^ (k / 2)` px, so level
+/// 0 is 1 px. A polygon between two levels is drawn as a mix of the blurs at both.
+constexpr float HeatmapRadiusLevelsPerDoubling = 2.0f;
+
+/// Returns `radius` px as a level at HeatmapRadiusLevelsPerDoubling levels to each doubling from 1 px.
+inline float heatmapRadiusLevel(const float radius) {
+    return HeatmapRadiusLevelsPerDoubling * std::log2(radius);
+}
+
+/// The values of heatmap-radius that a layer's polygons in one bucket are drawn with. A feature-state
+/// update adds its radii to those already recorded and takes none away, so until the bucket is built
+/// again they cover every radius a polygon has had.
+struct HeatmapPolygonRadii final : PaintPropertyRecorder {
+    void record(float a, float b) override;
+
+    /// The smallest radius, or infinity before any.
+    float min = std::numeric_limits<float>::infinity();
+    /// The largest radius, or minus infinity before any.
+    float max = -std::numeric_limits<float>::infinity();
+    /// The levels of the radii, as a bitmask with bit `k` for level `k`: for each radius, the level
+    /// just below it and the one just above, which are one and the same when it lies on a level. A
+    /// radius under 1 px counts as 1 px.
+    uint32_t levels = 0;
+};
 
 class HeatmapBucket final : public Bucket {
 public:
@@ -65,6 +95,12 @@ public:
         return HeatmapLineLayoutVertex{.a1 = {{start.x, start.y, end.x, end.y}}, .a2 = {{along, side}}};
     }
 
+    static HeatmapFillLayoutVertex fillVertex(Point<int16_t> p) { return textureVertex(p); }
+
+    /// The radii that the polygons of each layer are drawn with, as their binders write them. Declared
+    /// before the binders, so that it outlives the statistics that record into it.
+    std::map<std::string, HeatmapPolygonRadii> polygonRadii;
+
     using VertexVector = gfx::VertexVector<HeatmapLayoutVertex>;
     const std::shared_ptr<VertexVector> sharedVertices = std::make_shared<VertexVector>();
     VertexVector& vertices = *sharedVertices;
@@ -89,17 +125,34 @@ public:
 
     std::map<std::string, HeatmapBinders> linePaintPropertyBinders;
 
+    // The triangles of each polygon, clipped to the tile, with heatmap-geometry-mode polygon.
+    using FillVertexVector = gfx::VertexVector<HeatmapFillLayoutVertex>;
+    const std::shared_ptr<FillVertexVector> sharedFillVertices = std::make_shared<FillVertexVector>();
+    FillVertexVector& fillVertices = *sharedFillVertices;
+
+    const std::shared_ptr<TriangleIndexVector> sharedFillTriangles = std::make_shared<TriangleIndexVector>();
+    TriangleIndexVector& fillTriangles = *sharedFillTriangles;
+
+    SegmentVector fillSegments;
+
+    std::map<std::string, HeatmapBinders> fillPaintPropertyBinders;
+
     const MapMode mode;
     const style::HeatmapGeometryModeType geometryMode;
 
 private:
     /// Whether lines are spread along their length rather than drawn at their vertices, with
-    /// heatmap-geometry-mode line or polygon. Polygon outlines are spread too.
+    /// heatmap-geometry-mode line or polygon. Polygon outlines are spread too with line.
     bool spreadsLines() const;
+
+    /// Whether polygons are filled over their area, with heatmap-geometry-mode polygon.
+    bool fillsPolygons() const;
 
     void addPoints(const GeometryCollection&);
     void addLines(const GeometryCollection&);
     void addLineSegment(Point<int16_t> start, Point<int16_t> end);
+    void addPolygons(const GeometryCollection&);
+    void addLargePolygon(const GeometryCollection& rings, const std::vector<uint32_t>& indices);
 };
 
 } // namespace mln
