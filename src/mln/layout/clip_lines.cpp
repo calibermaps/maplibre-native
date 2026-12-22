@@ -5,6 +5,13 @@
 namespace mln {
 namespace util {
 
+GeometryCoordinates closeRing(GeometryCoordinates ring) {
+    if (ring.size() >= 2 && ring.front() != ring.back()) {
+        ring.push_back(ring.front());
+    }
+    return ring;
+}
+
 GeometryCollection clipLines(
     const GeometryCollection& lines, const int16_t x1, const int16_t y1, const int16_t x2, const int16_t y2) {
     GeometryCollection clippedLines;

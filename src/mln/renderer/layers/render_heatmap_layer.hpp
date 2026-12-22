@@ -68,6 +68,7 @@ private:
     SegmentVector segments;
 
     gfx::ShaderGroupPtr heatmapShaderGroup;
+    gfx::ShaderGroupPtr heatmapLineShaderGroup;
     gfx::ShaderProgramBasePtr heatmapTextureShader;
     RenderTargetPtr renderTarget;
 

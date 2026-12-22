@@ -466,6 +466,10 @@ enum {
     idHeatmapWeightVertexAttribute,
     idHeatmapRadiusVertexAttribute,
 
+    // Line segments
+    idHeatmapSegmentVertexAttribute,
+    idHeatmapCornerVertexAttribute,
+
     heatmapVertexAttributeCount
 };
 

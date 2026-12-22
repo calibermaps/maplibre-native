@@ -96,6 +96,7 @@ MLN_GENERATED_OPENGL_SHADER_HEADERS = [
     "include/mln/shaders/gl/fill_extrusion_pattern.hpp",
     "include/mln/shaders/gl/fill_extrusion_pattern_instanced.hpp",
     "include/mln/shaders/gl/heatmap.hpp",
+    "include/mln/shaders/gl/heatmap_line.hpp",
     "include/mln/shaders/gl/heatmap_texture.hpp",
     "include/mln/shaders/gl/hillshade_prepare.hpp",
     "include/mln/shaders/gl/hillshade.hpp",
