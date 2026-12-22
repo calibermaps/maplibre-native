@@ -38,8 +38,9 @@ inline float heatmapRadiusLevel(const float radius) {
 /// The values of heatmap-radius that a layer's polygons in one bucket are drawn with. A feature-state
 /// update adds its radii to those already recorded and takes none away, so until the bucket is built
 /// again they cover every radius a polygon has had.
-struct HeatmapPolygonRadii final : PaintPropertyRecorder {
-    void record(float a, float b) override;
+struct HeatmapPolygonRadii {
+    /// Takes in every radius from `a` to `b`.
+    void record(float a, float b);
 
     /// The smallest radius, or infinity before any.
     float min = std::numeric_limits<float>::infinity();
@@ -97,8 +98,7 @@ public:
 
     static HeatmapFillLayoutVertex fillVertex(Point<int16_t> p) { return textureVertex(p); }
 
-    /// The radii that the polygons of each layer are drawn with, as their binders write them. Declared
-    /// before the binders, so that it outlives the statistics that record into it.
+    /// The radii that the polygons of each layer are drawn with, by layer id.
     std::map<std::string, HeatmapPolygonRadii> polygonRadii;
 
     using VertexVector = gfx::VertexVector<HeatmapLayoutVertex>;
@@ -153,6 +153,28 @@ private:
     void addLineSegment(Point<int16_t> start, Point<int16_t> end);
     void addPolygons(const GeometryCollection&);
     void addLargePolygon(const GeometryCollection& rings, const std::vector<uint32_t>& indices);
+
+    /// Records in `polygonRadii` the radius that the layer `layerID` draws a polygon feature with:
+    /// every value from the one at the bucket's zoom to the one at the next, which the shader
+    /// interpolates between.
+    void recordPolygonRadius(const std::string& layerID,
+                             const GeometryTileFeature&,
+                             const FeatureState&,
+                             const CanonicalTileID*);
+
+    /// Records the radii of the polygons that `states` are for, if the layer's radius depends on
+    /// feature state.
+    void updatePolygonRadii(const FeatureStates&, const GeometryTileLayer&, const std::string& layerID);
+
+    /// The zoom the bucket is built at.
+    const float zoom;
+
+    /// The heatmap-radius of each layer, with heatmap-geometry-mode polygon.
+    std::map<std::string, PossiblyEvaluatedPropertyValue<float>> polygonRadiusValues;
+
+    /// The index in the source layer of each polygon feature that has an id, by that id, to find it
+    /// again when its state changes.
+    std::map<std::string, std::vector<std::size_t>> polygonFeatures;
 };
 
 } // namespace mln
