@@ -9,7 +9,7 @@ template <>
 struct ShaderSource<BuiltIn::HeatmapTextureShader, gfx::Backend::Type::OpenGL> {
     static constexpr const char* name = "HeatmapTextureShader";
     static constexpr const char* vertex = R"(layout (location = 0) in vec2 a_pos;
-out vec2 v_pos;
+out highp vec2 v_pos;
 
 layout (std140) uniform GlobalPaintParamsUBO {
     highp vec2 u_pattern_atlas_texsize;
@@ -38,7 +38,7 @@ void main() {
     v_pos.y = 1.0 - a_pos.y;
 }
 )";
-    static constexpr const char* fragment = R"(in vec2 v_pos;
+    static constexpr const char* fragment = R"(in highp vec2 v_pos;
 uniform sampler2D u_image;
 uniform sampler2D u_color_ramp;
 

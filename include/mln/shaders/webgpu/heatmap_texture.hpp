@@ -83,5 +83,138 @@ fn main(in: FragmentInput) -> @location(0) vec4<f32> {
 )";
 };
 
+template <>
+struct ShaderSource<BuiltIn::HeatmapBlurShader, gfx::Backend::Type::WebGPU> {
+    static constexpr const char* name = "HeatmapBlurShader";
+    static const std::array<AttributeInfo, 1> attributes;
+    static constexpr std::array<AttributeInfo, 0> instanceAttributes{};
+    static const std::array<TextureInfo, 1> textures;
+
+    static constexpr auto vertex = R"(
+struct VertexInput {
+    @location(5) position: vec2<i32>,
+};
+
+struct VertexOutput {
+    @builtin(position) position: vec4<f32>,
+    @location(0) tex_coord: vec2<f32>,
+    @location(1) ndc: vec2<f32>,
+};
+
+@vertex
+fn main(in: VertexInput) -> VertexOutput {
+    var out: VertexOutput;
+
+    // A quad over the whole target, sampling the source at the same place. Texture rows run
+    // from the top, so the texture coordinate's y is the reverse of the position's.
+    let pos = vec2<f32>(f32(in.position.x), f32(in.position.y));
+    out.position = vec4<f32>(pos * 2.0 - 1.0, 0.0, 1.0);
+    out.tex_coord = vec2<f32>(pos.x, 1.0 - pos.y);
+    out.ndc = pos * 2.0 - 1.0;
+
+    return out;
+}
+)";
+
+    static constexpr auto fragment = R"(
+struct FragmentInput {
+    @builtin(position) position: vec4<f32>,
+    @location(0) tex_coord: vec2<f32>,
+    @location(1) ndc: vec2<f32>,
+};
+
+struct HeatmapBlurPropsUBO {
+    step: vec2<f32>,
+    sigma: f32,
+    pad1: f32,
+    axis: vec2<f32>,
+    ratio: vec2<f32>,
+    ground_to_clip: vec4<f32>,
+    ground_to_clip_w: vec2<f32>,
+    half_size: vec2<f32>,
+    clip_to_ground_w: vec4<f32>,
+};
+
+@group(0) @binding(4) var<uniform> props: HeatmapBlurPropsUBO;
+@group(1) @binding(0) var texture_sampler: sampler;
+@group(1) @binding(1) var image_texture: texture_2d<f32>;
+
+// The mean of the image over the footprint of this texel, props.ratio texels of the image on each
+// side, with each texel of the image weighted by how much of it the footprint covers. Each texel is
+// read at its center, where the linear filter returns it unmixed: the backend binds a texture that
+// is read with textureLoad as one that cannot be filtered, which the blur needs.
+fn area(frag_coord: vec2<f32>) -> f32 {
+    let lo = (frag_coord - 0.5) * props.ratio;
+    let hi = lo + props.ratio;
+    let first = vec2<i32>(floor(lo));
+    let last = vec2<i32>(ceil(hi)) - 1;
+    let size = vec2<i32>(textureDimensions(image_texture, 0));
+
+    var sum = 0.0;
+    for (var y = first.y; y <= last.y; y++) {
+        let wy = min(hi.y, f32(y + 1)) - max(lo.y, f32(y));
+        for (var x = first.x; x <= last.x; x++) {
+            let wx = min(hi.x, f32(x + 1)) - max(lo.x, f32(x));
+            let texel = vec2<f32>(clamp(vec2<i32>(x, y), vec2<i32>(0), size - 1)) + 0.5;
+            sum += wx * wy * textureSampleLevel(image_texture, texture_sampler, texel / vec2<f32>(size), 0.0).r;
+        }
+    }
+    return sum / (props.ratio.x * props.ratio.y);
+}
+
+// How many screen pixels a pixel of ground spans here, across the screen in x and down it in y: the
+// spread, along each screen axis, of a circle on the ground one pixel across. Off the ground, past
+// the horizon, it is 0.
+fn groundScale(ndc: vec2<f32>) -> vec2<f32> {
+    let inverse_w = dot(props.clip_to_ground_w.xyz, vec3<f32>(ndc, 1.0));
+    if (inverse_w <= 0.0) {
+        return vec2<f32>(0.0, 0.0);
+    }
+    let across = (props.ground_to_clip.xy - ndc.x * props.ground_to_clip_w) * inverse_w * props.half_size.x;
+    let down = (props.ground_to_clip.zw - ndc.y * props.ground_to_clip_w) * inverse_w * props.half_size.y;
+    return vec2<f32>(length(across), length(down));
+}
+
+@fragment
+fn main(in: FragmentInput) -> @location(0) vec4<f32> {
+    if (props.ratio.x > 0.0) {
+        return vec4<f32>(area(in.position.xy), 1.0, 1.0, 1.0);
+    }
+
+    // A copy, as for the quads that add each blur into the density texture.
+    if (props.sigma <= 0.0) {
+        return vec4<f32>(textureSampleLevel(image_texture, texture_sampler, in.tex_coord, 0.0).r, 1.0, 1.0, 1.0);
+    }
+
+    // The spread follows the ground: it is wider where a pixel of ground spans more of the screen.
+    // Below 0.15 texels a neighbor's weight is under 1e-9, so a copy is exact, and the first tap's
+    // weight can no longer round to 0 and make a pair's offset 0 / 0.
+    let sigma = props.sigma * dot(groundScale(in.ndc), props.axis);
+    if (!(sigma >= 0.15)) { // also a spread that is not a number
+        return vec4<f32>(textureSampleLevel(image_texture, texture_sampler, in.tex_coord, 0.0).r, 1.0, 1.0, 1.0);
+    }
+
+    // One direction of a separable Gaussian, normalized so that a flat area keeps its value. Each
+    // pair of neighboring taps on a side is read as one linearly filtered sample between them.
+    let reach = min(i32(ceil(3.0 * sigma)), 32);
+    let k = -0.5 / (sigma * sigma);
+    var sum = textureSampleLevel(image_texture, texture_sampler, in.tex_coord, 0.0).r;
+    var total = 1.0;
+    for (var i = 1; i <= reach; i += 2) {
+        let a = f32(i);
+        let wa = exp(k * a * a);
+        let wb = select(0.0, exp(k * (a + 1.0) * (a + 1.0)), i + 1 <= reach);
+        let w = wa + wb;
+        let offset = a + wb / w;
+        sum += w * (textureSampleLevel(image_texture, texture_sampler, in.tex_coord + offset * props.step, 0.0).r +
+                    textureSampleLevel(image_texture, texture_sampler, in.tex_coord - offset * props.step, 0.0).r);
+        total += 2.0 * w;
+    }
+
+    return vec4<f32>(sum / total, 1.0, 1.0, 1.0);
+}
+)";
+};
+
 } // namespace shaders
 } // namespace mln

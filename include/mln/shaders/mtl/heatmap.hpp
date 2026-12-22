@@ -12,6 +12,7 @@ constexpr auto heatmapShaderPrelude = R"(
 enum {
     idHeatmapDrawableUBO = idDrawableReservedVertexOnlyUBO,
     idHeatmapEvaluatedPropsUBO = drawableReservedUBOCount,
+    idHeatmapFillPropsUBO,
     heatmapUBOCount
 };
 
@@ -36,6 +37,15 @@ struct alignas(16) HeatmapEvaluatedPropsUBO {
     /* 16 */
 };
 static_assert(sizeof(HeatmapEvaluatedPropsUBO) == 16, "wrong size");
+
+/// The blur that a pass draws heatmap polygons into.
+struct alignas(16) HeatmapFillPropsUBO {
+    /*  0 */ float level;
+    /*  4 */ float levels_per_doubling;
+    /*  8 */ float2 radius_range;
+    /* 16 */
+};
+static_assert(sizeof(HeatmapFillPropsUBO) == 16, "wrong size");
 
 )";
 
@@ -140,6 +150,198 @@ half4 fragment fragmentMain(FragmentStage in [[stage_in]],
     const float val = in.weight * props.intensity * GAUSS_COEF * exp(d);
 
     return half4(val, 1.0, 1.0, 1.0);
+}
+)";
+};
+
+template <>
+struct ShaderSource<BuiltIn::HeatmapLineShader, gfx::Backend::Type::Metal> {
+    static constexpr auto name = "HeatmapLineShader";
+    static constexpr auto vertexMainFunction = "vertexMain";
+    static constexpr auto fragmentMainFunction = "fragmentMain";
+
+    static const std::array<AttributeInfo, 4> attributes;
+    static constexpr std::array<AttributeInfo, 0> instanceAttributes{};
+    static const std::array<TextureInfo, 0> textures;
+
+    static constexpr auto prelude = heatmapShaderPrelude;
+    static constexpr auto source = R"(
+
+struct VertexStage {
+    short4 segment [[attribute(0)]];
+    short2 corner [[attribute(1)]];
+
+#if !defined(HAS_UNIFORM_u_weight)
+    float2 weight [[attribute(2)]];
+#endif
+#if !defined(HAS_UNIFORM_u_radius)
+    float2 radius [[attribute(3)]];
+#endif
+};
+
+struct FragmentStage {
+    float4 position [[position, invariant]];
+    float weight;
+    float2 coord;
+    float length;
+};
+
+// Effective "0" in the kernel density texture, as in the point shader: the quad reaches as far
+// from the segment as the kernel stays above it.
+constant const float ZERO = 1.0 / 255.0 / 16.0;
+
+FragmentStage vertex vertexMain(thread const VertexStage vertx [[stage_in]],
+                                device const uint32_t& uboIndex [[buffer(idGlobalUBOIndex)]],
+                                device const HeatmapDrawableUBO* drawableVector [[buffer(idHeatmapDrawableUBO)]],
+                                device const HeatmapEvaluatedPropsUBO& props [[buffer(idHeatmapEvaluatedPropsUBO)]]) {
+
+    device const HeatmapDrawableUBO& drawable = drawableVector[uboIndex];
+
+#if defined(HAS_UNIFORM_u_weight)
+    const auto weight = props.weight;
+#else
+    const auto weight = unpack_mix_float(vertx.weight, drawable.weight_t);
+#endif
+#if defined(HAS_UNIFORM_u_radius)
+    const auto radius = props.radius;
+#else
+    const auto radius = unpack_mix_float(vertx.radius, drawable.radius_t);
+#endif
+
+    // Every corner of the quad carries both ends of its segment. corner.x is 0 at the start
+    // and 1 at the end, corner.y is -1 on one side of the segment and 1 on the other.
+    const float2 start = float2(vertx.segment.xy);
+    const float2 end = float2(vertx.segment.zw);
+    const float2 corner = float2(vertx.corner);
+
+    // The kernel is a Gaussian with sigma = radius / 3, in tile units, as for a point, which takes a
+    // negative radius as its size too.
+    const float sigma = abs(radius) / 3.0 * drawable.extrude_scale;
+    const float reach = sqrt(max(-2.0 * log(ZERO / max(weight * props.intensity, ZERO)), 0.0));
+    const float len = length(end - start);
+    const float2 dir = (end - start) / len;
+    const float2 normal = float2(-dir.y, dir.x);
+
+    const float along = corner.x * len + (corner.x * 2.0 - 1.0) * reach * sigma;
+    const float across = corner.y * reach * sigma;
+    const float2 pos = start + dir * along + normal * across;
+
+    return {
+        .position    = drawable.matrix * float4(pos, 0, 1),
+        .weight      = weight,
+        // Distances from the segment's start, in units of sigma.
+        .coord       = float2(along, across) / sigma,
+        .length      = len / sigma,
+    };
+}
+
+#define INV_SQRT2 0.7071067811865476
+
+// Abramowitz and Stegun 7.1.26, accurate to 1.5e-7.
+float erf_approx(float x) {
+    const float a = abs(x);
+    const float t = 1.0 / (1.0 + 0.3275911 * a);
+    const float p = ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t;
+    const float y = 1.0 - p * exp(-a * a);
+    return sign(x) * y;
+}
+
+half4 fragment fragmentMain(FragmentStage in [[stage_in]],
+                            device const HeatmapEvaluatedPropsUBO& props [[buffer(idHeatmapEvaluatedPropsUBO)]]) {
+#if defined(OVERDRAW_INSPECTOR)
+    return half4(1.0);
+#endif
+
+    // The point kernel integrated along the segment, with distances in units of sigma: a Gaussian
+    // across the line, times the share of the kernel that falls between the segment's two ends.
+    // A long line reaches weight * intensity.
+    const float across = exp(-0.5 * in.coord.y * in.coord.y);
+    const float along = 0.5 * (erf_approx((in.length - in.coord.x) * INV_SQRT2) + erf_approx(in.coord.x * INV_SQRT2));
+    const float val = in.weight * props.intensity * across * along;
+
+    return half4(val, 1.0, 1.0, 1.0);
+}
+)";
+};
+
+template <>
+struct ShaderSource<BuiltIn::HeatmapFillShader, gfx::Backend::Type::Metal> {
+    static constexpr auto name = "HeatmapFillShader";
+    static constexpr auto vertexMainFunction = "vertexMain";
+    static constexpr auto fragmentMainFunction = "fragmentMain";
+
+    static const std::array<AttributeInfo, 3> attributes;
+    static constexpr std::array<AttributeInfo, 0> instanceAttributes{};
+    static const std::array<TextureInfo, 0> textures;
+
+    static constexpr auto prelude = heatmapShaderPrelude;
+    static constexpr auto source = R"(
+
+struct VertexStage {
+    short2 pos [[attribute(0)]];
+
+#if !defined(HAS_UNIFORM_u_weight)
+    float2 weight [[attribute(1)]];
+#endif
+#if !defined(HAS_UNIFORM_u_radius)
+    float2 radius [[attribute(2)]];
+#endif
+};
+
+struct FragmentStage {
+    float4 position [[position, invariant]];
+    float weight;
+    // The share of this polygon's weight that the blur at fill.level carries: all of it at the
+    // polygon's own level, falling linearly to none one level away, so that the shares of the two
+    // levels around its radius add up to the whole.
+    float share;
+};
+
+FragmentStage vertex vertexMain(thread const VertexStage vertx [[stage_in]],
+                                device const uint32_t& uboIndex [[buffer(idGlobalUBOIndex)]],
+                                device const HeatmapDrawableUBO* drawableVector [[buffer(idHeatmapDrawableUBO)]],
+                                device const HeatmapEvaluatedPropsUBO& props [[buffer(idHeatmapEvaluatedPropsUBO)]],
+                                device const HeatmapFillPropsUBO& fill [[buffer(idHeatmapFillPropsUBO)]]) {
+
+    device const HeatmapDrawableUBO& drawable = drawableVector[uboIndex];
+
+#if defined(HAS_UNIFORM_u_weight)
+    const auto weight = props.weight;
+#else
+    const auto weight = unpack_mix_float(vertx.weight, drawable.weight_t);
+#endif
+#if defined(HAS_UNIFORM_u_radius)
+    const auto radius = props.radius;
+#else
+    const auto radius = unpack_mix_float(vertx.radius, drawable.radius_t);
+#endif
+
+    const float level = fill.levels_per_doubling * log2(clamp(radius, fill.radius_range.x, fill.radius_range.y));
+    const float share = max(1.0 - abs(level - fill.level), 0.0);
+    if (share == 0.0) {
+        // Outside the clip volume, which drops the triangles before any fragment is shaded.
+        return {
+            .position    = float4(2.0, 2.0, 2.0, 1.0),
+            .weight      = 0.0,
+            .share       = 0.0,
+        };
+    }
+
+    return {
+        .position    = drawable.matrix * float4(float2(vertx.pos), 0, 1),
+        .weight      = weight,
+        .share       = share,
+    };
+}
+
+half4 fragment fragmentMain(FragmentStage in [[stage_in]],
+                            device const HeatmapEvaluatedPropsUBO& props [[buffer(idHeatmapEvaluatedPropsUBO)]]) {
+#if defined(OVERDRAW_INSPECTOR)
+    return half4(1.0);
+#endif
+
+    // Polygon coverage, which the blur passes then spread by the kernel.
+    return half4(in.weight * props.intensity * in.share, 1.0, 1.0, 1.0);
 }
 )";
 };

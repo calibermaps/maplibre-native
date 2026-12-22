@@ -39,6 +39,16 @@ HeatmapLayer::~HeatmapLayer() = default;
 
 // Property getters
 
+jni::Local<jni::Object<>> HeatmapLayer::getHeatmapGeometryMode(jni::JNIEnv& env) {
+    using namespace mln::android::conversion;
+    auto layer = layerPtr.get();
+    if (!layer) {
+        return std::move(
+            *convert<jni::Local<jni::Object<>>>(env, style::HeatmapLayer::getDefaultHeatmapGeometryMode()));
+    }
+    return std::move(*convert<jni::Local<jni::Object<>>>(env, toHeatmapLayer(*layer).getHeatmapGeometryMode()));
+}
+
 jni::Local<jni::Object<>> HeatmapLayer::getHeatmapRadius(jni::JNIEnv& env) {
     using namespace mln::android::conversion;
     auto layer = layerPtr.get();
@@ -192,6 +202,7 @@ void HeatmapJavaLayerPeerFactory::registerNative(jni::JNIEnv& env) {
         jni::MakePeer<HeatmapLayer, jni::String&, jni::String&>,
         "initialize",
         "finalize",
+        METHOD(&HeatmapLayer::getHeatmapGeometryMode, "nativeGetHeatmapGeometryMode"),
         METHOD(&HeatmapLayer::getHeatmapRadiusTransition, "nativeGetHeatmapRadiusTransition"),
         METHOD(&HeatmapLayer::setHeatmapRadiusTransition, "nativeSetHeatmapRadiusTransition"),
         METHOD(&HeatmapLayer::getHeatmapRadius, "nativeGetHeatmapRadius"),

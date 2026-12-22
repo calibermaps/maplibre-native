@@ -49,7 +49,10 @@
 #include <mln/util/run_loop.hpp>
 #include <mln/util/timer.hpp>
 
+#include <array>
 #include <atomic>
+#include <mutex>
+#include <set>
 
 using namespace mln;
 using namespace mln::style;
@@ -2280,6 +2283,109 @@ TEST(Map, FeatureStateChangesRenderedStyle) {
     }
 }
 
+// While a tile loads, the tile above it is drawn in its place, along with that tile's children that
+// have loaded. Heatmaps add up without a stencil, so a loaded child is left out while its parent
+// draws its data, and drawn while its parent has no data for the layer.
+TEST(Map, HeatmapTilesUnderADrawnParent) {
+    using namespace std::chrono_literals;
+
+    // Renders a heatmap of one point in tile 1/0/0 while tile 1/1/1 never loads, and returns the
+    // color at the point: red where one tile draws the point, blue where two do.
+    const auto render = [](bool parentHasData) {
+        MapTest<> test{1, MapMode::Continuous};
+
+        test.map.getStyle().loadJSON(R"STYLE({
+          "version": 8,
+          "sources": {},
+          "layers": [{
+            "id": "heatmap",
+            "type": "heatmap",
+            "source": "custom",
+            "source-layer": "a",
+            "paint": {
+              "heatmap-color": ["step", ["heatmap-density"], "rgba(0, 0, 0, 0)", 0.01, "#ff0000", 0.6, "#0000ff"]
+            }
+          }]
+        })STYLE");
+
+        const LatLng point{15, -20};
+        const GeoJSON pointData{mapbox::feature::feature_collection<double>{
+            mapbox::feature::feature<double>{mapbox::geometry::point<double>{point.longitude(), point.latitude()}}}};
+        const GeoJSON noData{mapbox::feature::feature_collection<double>{}};
+
+        CustomGeometrySource* source = nullptr;
+        CustomGeometrySource::Options options;
+        options.cancelTileFunction = [](const CanonicalTileID&) {
+        };
+        options.fetchTileFunction = [&](const CanonicalTileID& tileID) {
+            if (tileID == CanonicalTileID{1, 1, 1}) {
+                return;
+            }
+            source->setTileData(tileID, (tileID.z == 0 && !parentHasData) ? noData : pointData);
+        };
+        auto customSource = std::make_unique<CustomGeometrySource>("custom", std::move(options));
+        source = customSource.get();
+        test.map.getStyle().addSource(std::move(customSource));
+        test.map.jumpTo(CameraOptions().withCenter(LatLng{0, 0}).withZoom(1.0));
+
+        // Waits until the parent and the three children that load have been drawn.
+        std::mutex mutex;
+        std::set<CanonicalTileID> parsed;
+        test.observer.onTileActionCallback = [&](TileOperation op, const OverscaledTileID& id, const std::string&) {
+            if (op == TileOperation::EndParse) {
+                std::scoped_lock lock(mutex);
+                parsed.insert(id.canonical);
+            }
+        };
+        bool repainted = false;
+        test.observer.didFinishRenderingFrameCallback = [&](MapObserver::RenderFrameStatus status) {
+            {
+                std::scoped_lock lock(mutex);
+                if (status.needsRepaint || parsed.size() < 4) {
+                    return;
+                }
+            }
+            if (!repainted) {
+                repainted = true;
+                test.map.triggerRepaint();
+                return;
+            }
+            test.runLoop.stop();
+        };
+        bool timedOut = false;
+        util::Timer timeout;
+        timeout.start(10s, Duration::zero(), [&] {
+            timedOut = true;
+            test.runLoop.stop();
+        });
+        test.runLoop.run();
+        EXPECT_FALSE(timedOut);
+        if (timedOut) {
+            return std::array<int, 4>{};
+        }
+
+        const auto image = [&] {
+            gfx::BackendScope scope{*test.frontend.getBackend()};
+            return test.frontend.readStillImage();
+        }();
+        const auto pixel = test.map.pixelForLatLng(point);
+        const auto x = static_cast<size_t>(pixel.x);
+        const auto y = static_cast<size_t>(pixel.y);
+        const auto* rgba = image.data.get() + y * image.stride() + x * image.channels;
+        return std::array<int, 4>{rgba[0], rgba[1], rgba[2], rgba[3]};
+    };
+
+    // The parent draws the point and its children are left out: drawn once, not twice.
+    const auto withParent = render(true);
+    EXPECT_GT(withParent[0], 200) << "red channel (parent with data)";
+    EXPECT_LT(withParent[2], 40) << "blue channel (parent with data)";
+
+    // The parent draws nothing for the layer, so the children are drawn.
+    const auto withoutParent = render(false);
+    EXPECT_GT(withoutParent[0], 200) << "red channel (parent without data)";
+    EXPECT_LT(withoutParent[2], 40) << "blue channel (parent without data)";
+}
+
 static std::size_t countGreenPixels(const PremultipliedImage& image) {
     std::size_t greenPixels = 0;
     for (std::size_t i = 0; i < image.bytes(); i += image.channels) {
@@ -2426,4 +2532,100 @@ TEST(Map, TileSelectionOptionsPublishUpdates) {
     check(&Map::setTileLodPitchThreshold, &UpdateParameters::tileLodPitchThreshold, 0.5);
     check(&Map::setTileLodZoomShift, &UpdateParameters::tileLodZoomShift, 1.0);
     check(&Map::setTileLodMode, &UpdateParameters::tileLodMode, TileLodMode::Distance);
+}
+
+namespace {
+
+// A heatmap of one square polygon, from a GeoJSON source that has tiles only from zoom 3.
+constexpr auto HeatmapPolygonStyle = R"STYLE({
+  "version": 8,
+  "sources": {
+    "geojson": {
+      "type": "geojson",
+      "minzoom": 3,
+      "data": {"type": "Polygon", "coordinates": [[[-6, -6], [6, -6], [6, 6], [-6, 6], [-6, -6]]]}
+    }
+  },
+  "layers": [{
+    "id": "heatmap",
+    "type": "heatmap",
+    "source": "geojson",
+    "layout": {"heatmap-geometry-mode": "polygon"},
+    "paint": {"heatmap-radius": 20}
+  }]
+})STYLE";
+
+} // namespace
+
+TEST(Map, HeatmapPolygonTexturesFreedWithoutTiles) {
+    MapTest<> test;
+    test.map.getStyle().loadJSON(HeatmapPolygonStyle);
+    test.map.jumpTo(CameraOptions().withCenter(LatLng{0, 0}).withZoom(3.0));
+    const auto drawnResult = test.frontend.render(test.map);
+    const auto& drawn = drawnResult.stats;
+    const auto& drawnImage = drawnResult.image;
+    if (drawn.numActiveTextures == 0) {
+        GTEST_SKIP() << "The backend does not count its textures";
+    }
+
+    // Below the source's minzoom the layer has no tiles, so it draws no polygons and keeps none of the
+    // three or four textures of their blur.
+    test.map.jumpTo(CameraOptions().withZoom(1.0));
+    test.frontend.render(test.map);
+    const auto withoutTiles = test.frontend.render(test.map).stats;
+    // Textures in use, rather than their memory: OpenGL keeps freed textures in a pool and counts them.
+    EXPECT_LE(withoutTiles.numActiveTextures + 3, drawn.numActiveTextures);
+
+    // When the tiles come back, so do the blur textures, and the heatmap draws as before.
+    test.map.jumpTo(CameraOptions().withZoom(3.0));
+    test.frontend.render(test.map);
+    const auto back = test.frontend.render(test.map);
+    EXPECT_EQ(drawn.numActiveTextures, back.stats.numActiveTextures);
+    EXPECT_TRUE(drawnImage == back.image);
+}
+
+TEST(Map, HeatmapPolygonTexturesFreedWhileHidden) {
+    MapTest<> test;
+    test.map.getStyle().loadJSON(HeatmapPolygonStyle);
+    test.map.jumpTo(CameraOptions().withCenter(LatLng{0, 0}).withZoom(3.0));
+    const auto drawn = test.frontend.render(test.map);
+    if (drawn.stats.numActiveTextures == 0) {
+        GTEST_SKIP() << "The backend does not count its textures";
+    }
+
+    // A hidden layer keeps none of the three or four textures of its polygon blur.
+    auto* layer = test.map.getStyle().getLayer("heatmap");
+    layer->setVisibility(VisibilityType::None);
+    test.frontend.render(test.map);
+    const auto hidden = test.frontend.render(test.map).stats;
+    EXPECT_LE(hidden.numActiveTextures + 3, drawn.stats.numActiveTextures);
+
+    // Shown again, it draws as before.
+    layer->setVisibility(VisibilityType::Visible);
+    test.frontend.render(test.map);
+    const auto shown = test.frontend.render(test.map);
+    EXPECT_EQ(drawn.stats.numActiveTextures, shown.stats.numActiveTextures);
+    EXPECT_TRUE(drawn.image == shown.image);
+}
+
+TEST(Map, HeatmapLayerRemovalFreesItsTexture) {
+    MapTest<> test;
+    test.map.getStyle().loadJSON(R"STYLE({"version": 8, "sources": {}, "layers": []})STYLE");
+    test.map.jumpTo(CameraOptions().withCenter(LatLng{0, 0}).withZoom(3.0));
+    test.frontend.render(test.map);
+    const auto empty = test.frontend.render(test.map).stats;
+
+    test.map.getStyle().loadJSON(HeatmapPolygonStyle);
+    test.map.jumpTo(CameraOptions().withCenter(LatLng{0, 0}).withZoom(3.0));
+    const auto drawn = test.frontend.render(test.map).stats;
+    if (drawn.numActiveTextures == 0) {
+        GTEST_SKIP() << "The backend does not count its textures";
+    }
+    EXPECT_GT(drawn.numActiveTextures, empty.numActiveTextures);
+
+    // Removing the layer removes its render targets with it, which used to stay with the renderer.
+    test.map.getStyle().removeLayer("heatmap");
+    test.frontend.render(test.map);
+    const auto removed = test.frontend.render(test.map).stats;
+    EXPECT_EQ(empty.numActiveTextures, removed.numActiveTextures);
 }
