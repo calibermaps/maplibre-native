@@ -9,6 +9,7 @@
 #include <mapbox/earcut.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 
@@ -379,13 +380,15 @@ void HeatmapBucket::addPolygons(const GeometryCollection& geometry) {
         for (const auto& ring : clipped) {
             totalVertices += ring.size();
         }
-        // A polygon with more vertices than one segment can index is left out.
-        if (totalVertices > std::numeric_limits<uint16_t>::max()) {
+        constexpr std::size_t maxVertices = std::numeric_limits<uint16_t>::max();
+        const std::vector<uint32_t> indices = mapbox::earcut(clipped);
+
+        if (totalVertices > maxVertices) {
+            addLargePolygon(clipped, indices);
             continue;
         }
 
-        if (fillSegments.empty() ||
-            fillSegments.back().vertexLength + totalVertices > std::numeric_limits<uint16_t>::max()) {
+        if (fillSegments.empty() || fillSegments.back().vertexLength + totalVertices > maxVertices) {
             fillSegments.emplace_back(fillVertices.elements(), fillTriangles.elements());
         }
 
@@ -398,7 +401,6 @@ void HeatmapBucket::addPolygons(const GeometryCollection& geometry) {
             }
         }
 
-        const std::vector<uint32_t> indices = mapbox::earcut(clipped);
         for (std::size_t i = 0; i + 2 < indices.size(); i += 3) {
             fillTriangles.emplace_back(static_cast<uint16_t>(index + indices[i]),
                                        static_cast<uint16_t>(index + indices[i + 1]),
@@ -407,6 +409,46 @@ void HeatmapBucket::addPolygons(const GeometryCollection& geometry) {
 
         segment.vertexLength += totalVertices;
         segment.indexLength += indices.size();
+    }
+}
+
+// A polygon with more vertices than one segment can index is drawn in parts, as GL JS's
+// fillLargeMeshArrays draws it: each triangle goes into the last segment, which takes copies of the
+// vertices the triangle uses, and a new segment is started when they no longer fit.
+void HeatmapBucket::addLargePolygon(const GeometryCollection& rings, const std::vector<uint32_t>& indices) {
+    constexpr std::size_t maxVertices = std::numeric_limits<uint16_t>::max();
+    std::vector<GeometryCoordinate> corners;
+    for (const auto& ring : rings) {
+        corners.insert(corners.end(), ring.begin(), ring.end());
+    }
+
+    // Where each corner is in the last segment, if it is there.
+    constexpr uint32_t absent = std::numeric_limits<uint32_t>::max();
+    std::vector<uint32_t> local(corners.size(), absent);
+    const auto startSegment = [&] {
+        fillSegments.emplace_back(fillVertices.elements(), fillTriangles.elements());
+        std::fill(local.begin(), local.end(), absent);
+    };
+    startSegment();
+
+    for (std::size_t i = 0; i + 2 < indices.size(); i += 3) {
+        const std::array<uint32_t, 3> triangle = {indices[i], indices[i + 1], indices[i + 2]};
+        const auto added = std::count_if(
+            triangle.begin(), triangle.end(), [&](const uint32_t corner) { return local[corner] == absent; });
+        if (fillSegments.back().vertexLength + added > maxVertices) {
+            startSegment();
+        }
+        auto& segment = fillSegments.back();
+        for (const auto corner : triangle) {
+            if (local[corner] == absent) {
+                local[corner] = static_cast<uint32_t>(segment.vertexLength++);
+                fillVertices.emplace_back(HeatmapBucket::fillVertex(corners[corner]));
+            }
+        }
+        fillTriangles.emplace_back(static_cast<uint16_t>(local[triangle[0]]),
+                                   static_cast<uint16_t>(local[triangle[1]]),
+                                   static_cast<uint16_t>(local[triangle[2]]));
+        segment.indexLength += 3;
     }
 }
 

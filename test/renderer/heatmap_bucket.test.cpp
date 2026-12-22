@@ -10,6 +10,7 @@
 
 #include <array>
 #include <cmath>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -200,4 +201,54 @@ TEST(HeatmapBucket, PolygonRadiiRecordLevels) {
     EXPECT_EQ(notANumber.levels, 0u);
     EXPECT_TRUE(std::isinf(notANumber.min));
     EXPECT_TRUE(std::isinf(notANumber.max));
+}
+
+TEST(HeatmapBucket, PolygonsOverOneSegmentAreSplit) {
+    // A square with 480 star-shaped holes of 150 corners each, none of them on a straight line with its
+    // neighbors: more corners than one segment can index.
+    constexpr double pi = 3.14159265358979323846;
+    GeometryCollection rings{{{0, 0}, {8000, 0}, {8000, 8000}, {0, 8000}, {0, 0}}};
+    double area = 8000.0 * 8000.0;
+    for (int row = 0; row < 24; ++row) {
+        for (int column = 0; column < 20; ++column) {
+            GeometryCoordinates hole;
+            for (int k = 0; k < 150; ++k) {
+                const double angle = -2.0 * pi * k / 150.0;
+                const double radius = k % 2 ? 90.0 : 100.0;
+                hole.emplace_back(static_cast<int16_t>(std::lround(200 + column * 380 + radius * std::cos(angle))),
+                                  static_cast<int16_t>(std::lround(200 + row * 320 + radius * std::sin(angle))));
+            }
+            hole.push_back(hole.front());
+            double twiceArea = 0;
+            for (std::size_t i = 0; i + 1 < hole.size(); ++i) {
+                twiceArea += static_cast<double>(hole[i].x) * hole[i + 1].y -
+                             static_cast<double>(hole[i + 1].x) * hole[i].y;
+            }
+            area -= std::abs(twiceArea) / 2.0;
+            rings.push_back(std::move(hole));
+        }
+    }
+
+    auto bucket = makeBucket("polygon");
+    addFeature(*bucket, FeatureType::Polygon, rings);
+
+    // Every segment indexes its own vertices, and together their triangles cover the polygon.
+    ASSERT_GE(bucket->fillSegments.size(), 2u);
+    double covered = 0;
+    const auto& indices = bucket->fillTriangles.vector();
+    for (const auto& segment : bucket->fillSegments) {
+        EXPECT_LE(segment.vertexLength, std::numeric_limits<uint16_t>::max());
+        for (std::size_t i = segment.indexOffset; i < segment.indexOffset + segment.indexLength; i += 3) {
+            std::array<GeometryCoordinate, 3> corners;
+            for (std::size_t k = 0; k < 3; ++k) {
+                ASSERT_LT(indices[i + k], segment.vertexLength);
+                const auto& pos = bucket->fillVertices.at(segment.vertexOffset + indices[i + k]).a1;
+                corners[k] = {pos[0], pos[1]};
+            }
+            covered += std::abs(static_cast<double>(corners[1].x - corners[0].x) * (corners[2].y - corners[0].y) -
+                                static_cast<double>(corners[2].x - corners[0].x) * (corners[1].y - corners[0].y)) /
+                       2.0;
+        }
+    }
+    EXPECT_NEAR(area, covered, 1.0);
 }

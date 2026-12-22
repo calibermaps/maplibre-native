@@ -10,6 +10,7 @@
 #include <mln/style/layers/heatmap_layer_properties.hpp>
 
 #include <limits>
+#include <vector>
 
 namespace mln {
 
@@ -145,6 +146,7 @@ private:
     void addLines(const GeometryCollection&);
     void addLineSegment(Point<int16_t> start, Point<int16_t> end);
     void addPolygons(const GeometryCollection&);
+    void addLargePolygon(const GeometryCollection& rings, const std::vector<uint32_t>& indices);
 };
 
 } // namespace mln
