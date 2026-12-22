@@ -38,6 +38,19 @@ void HeatmapBucket::upload([[maybe_unused]] gfx::UploadPass& uploadPass) {
     }
 }
 
+// Feature state can change the paint attributes of the points. The binders mark their own vertex
+// vectors as modified, and the layout vertices do not change, so unlike other buckets this one marks
+// nothing else.
+void HeatmapBucket::update(const FeatureStates& states,
+                           const GeometryTileLayer& layer,
+                           const std::string& layerID,
+                           const ImagePositions& imagePositions) {
+    if (auto it = paintPropertyBinders.find(layerID); it != paintPropertyBinders.end()) {
+        it->second.updateVertexVectors(states, layer, imagePositions);
+        uploaded = false;
+    }
+}
+
 bool HeatmapBucket::hasData() const {
     return !segments.empty();
 }
