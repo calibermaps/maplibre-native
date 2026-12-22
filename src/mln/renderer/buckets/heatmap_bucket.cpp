@@ -340,9 +340,18 @@ void HeatmapBucket::addLineSegment(const Point<int16_t> start, const Point<int16
     segment.indexLength += 6;
 }
 
+// The largest radius of any point, line or polygon of the layer, as GL JS takes it.
 float HeatmapBucket::getQueryRadius(const RenderLayer& layer) const {
-    (void)layer;
-    return 0;
+    const auto& evaluated = getEvaluated<HeatmapLayerProperties>(layer.evaluatedProperties);
+    float radius = evaluated.get<HeatmapRadius>().constantOr(HeatmapRadius::defaultValue());
+    for (const auto* binders : {&paintPropertyBinders, &linePaintPropertyBinders, &fillPaintPropertyBinders}) {
+        if (const auto it = binders->find(layer.getID()); it != binders->end()) {
+            if (const auto max = it->second.statistics<HeatmapRadius>().max()) {
+                radius = std::max(radius, std::abs(*max));
+            }
+        }
+    }
+    return radius;
 }
 
 // Triangulates the part of each polygon inside the tile. Its coverage is drawn from these triangles
