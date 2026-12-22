@@ -58,14 +58,7 @@ Texture2D::Texture2D(Context& context_)
     : context(context_) {}
 
 Texture2D::~Texture2D() {
-    if (textureView) {
-        wgpuTextureViewRelease(textureView);
-        textureView = nullptr;
-    }
-    if (texture) {
-        wgpuTextureRelease(texture);
-        texture = nullptr;
-    }
+    releaseTexture();
     if (sampler) {
         wgpuSamplerRelease(sampler);
         sampler = nullptr;
@@ -135,13 +128,7 @@ gfx::Texture2D& Texture2D::setFormat(gfx::TexturePixelType pixelFormat_,
     return *this;
 }
 
-gfx::Texture2D& Texture2D::setSize(Size size_) noexcept {
-    if (size == size_) {
-        return *this;
-    }
-    size = size_;
-    dirty = true;
-    // The texture has the old size: release it, so that create() makes one of the new size.
+void Texture2D::releaseTexture() noexcept {
     if (textureView) {
         wgpuTextureViewRelease(textureView);
         textureView = nullptr;
@@ -150,6 +137,16 @@ gfx::Texture2D& Texture2D::setSize(Size size_) noexcept {
         wgpuTextureRelease(texture);
         texture = nullptr;
     }
+}
+
+gfx::Texture2D& Texture2D::setSize(Size size_) noexcept {
+    if (size == size_) {
+        return *this;
+    }
+    size = size_;
+    dirty = true;
+    // The texture has the old size: release it, so that create() makes one of the new size.
+    releaseTexture();
     if (sizeChangedCallback) {
         sizeChangedCallback(size);
     }
@@ -222,14 +219,7 @@ void Texture2D::create() noexcept {
     }
 
     // Release old resources if they exist
-    if (textureView) {
-        wgpuTextureViewRelease(textureView);
-        textureView = nullptr;
-    }
-    if (texture) {
-        wgpuTextureRelease(texture);
-        texture = nullptr;
-    }
+    releaseTexture();
 
     auto& backend = static_cast<RendererBackend&>(context.getBackend());
     WGPUDevice device = static_cast<WGPUDevice>(backend.getDevice());

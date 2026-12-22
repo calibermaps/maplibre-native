@@ -324,13 +324,29 @@ global.defaultValueJava = function(property) {
 }
 
 /**
+ * Returns a doc from the style spec without its Markdown images, which point at the spec's own assets
+ * that the SDK does not have, or the paragraph that introduces one.
+ */
+global.withoutImages = function (doc) {
+    return doc.replace(/(\n\s*\n[^\n]*:)?\s*!\[[^\]]*\]\([^)]*\)/g, '').trim();
+};
+
+/**
+ * Makes a doc from the style spec fit a Javadoc comment, where each paragraph after the first needs the
+ * comment's leading `*`.
+ */
+global.javadocText = function (doc) {
+    return withoutImages(doc).replace(/[ \t]+$/gm, '').replace(/\n\s*\n\s*/g, '\n   * <p>\n   * ');
+};
+
+/**
  * Produces documentation for property factory methods
  */
 global.propertyFactoryMethodDoc = function (property) {
     var replaceIfPixels = function (doc) {
       return doc.replace('pixels', 'density-independent pixels')
     }
-    let doc = replaceIfPixels(property.doc);
+    let doc = replaceIfPixels(javadocText(property.doc));
     // Match other items in back ticks
     doc = doc.replace(/`(.+?)`/g, function (m, symbol, offset, str) {
         if (str.substr(offset - 4, 3) !== 'CSS' && symbol[0].toUpperCase() != symbol[0] && _(enumProperties).filter({'name': symbol}).value().length > 0) {

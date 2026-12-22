@@ -381,10 +381,16 @@ global.testHelperMessage = function (property, layerType, isFunction) {
     }
 };
 
+// Returns a doc from the style spec without its Markdown images, which point at the spec's own assets
+// that the SDK does not have, or the paragraph that introduces one.
+function withoutImages(doc) {
+    return doc.replace(/(\n\s*\n[^\n]*:)?\s*!\[[^\]]*\]\([^)]*\)/g, '').trim();
+}
+
 global.propertyDoc = function (propertyName, property, layerType, kind) {
     // Match references to other property names & values.
     // Requires the format 'When `foo` is set to `bar`,'.
-    let doc = property.doc.replace(/`([^`]+?)` is set to `([^`]+?)`(?: or `([^`]+?)`)?/g, function (m, peerPropertyName, propertyValue, secondPropertyValue, offset, str) {
+    let doc = withoutImages(property.doc).replace(/`([^`]+?)` is set to `([^`]+?)`(?: or `([^`]+?)`)?/g, function (m, peerPropertyName, propertyValue, secondPropertyValue, offset, str) {
         let otherProperty = camelizeWithLeadingLowercase(peerPropertyName);
         let otherValue = objCType(layerType, peerPropertyName) + camelize(propertyValue);
         if (propertyValue === 'true' || propertyValue === 'false') {

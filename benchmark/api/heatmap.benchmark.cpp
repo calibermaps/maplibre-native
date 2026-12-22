@@ -10,15 +10,7 @@
 //     done
 //   done
 //
-// On macOS with Metal, a process that draws a few hundred of these maps in a row starts returning
-// empty frames, so the library's own repetitions are not used.
-//
-// Each benchmark draws one scene `FrameCount` times after a warm-up and reports, besides the wall
-// time per frame:
-// - load_ms: the first frame, which parses the tiles and builds the buckets;
-// - cpu_ms: the renderer's CPU time per frame (encoding and rendering);
-// - texture_MB and buffer_MB: GPU memory once the scene is drawn;
-// - covered: the share of the frame the heatmap covers, to check that the scene drew.
+// Set HEATMAP_BENCHMARK_IMAGES to a directory to write each scene's frame there as a PNG.
 
 #include <benchmark/benchmark.h>
 
@@ -41,6 +33,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <functional>
+#include <numbers>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -101,12 +94,12 @@ std::string hugePolygons() {
     json << R"({"type": "geojson", "data": {"type": "FeatureCollection", "features": [)";
     for (int i = 0; i < 8; ++i) {
         const double cx = -40.0 + 11.0 * i;
-        const double cy = (i % 2 ? 8.0 : -8.0);
+        const double cy = i % 2 ? 8.0 : -8.0;
         const double r = 7.0 + 2.0 * i;
         json << (i ? "," : "") << R"({"type": "Feature", "properties": {"r": )" << 10 + 5 * i
              << R"(}, "geometry": {"type": "Polygon", "coordinates": [[)";
         for (int k = 0; k <= 720; ++k) {
-            const double a = 2.0 * M_PI * (k % 720) / 720.0;
+            const double a = 2.0 * std::numbers::pi * (k % 720) / 720.0;
             json << (k ? "," : "") << "[" << cx + r * std::cos(a) << "," << cy + r * std::sin(a) << "]";
         }
         json << "]]}}";
@@ -140,9 +133,8 @@ std::vector<View> views(const LatLng center, const double low, const double high
 
 const std::vector<Dataset>& datasets() {
     static const std::vector<Dataset> all = {
-        // Many small polygons: OpenStreetMap buildings in Manhattan, as in the vector tiles of the
-        // render benchmark. Like sargunv's San Francisco buildings for GL JS PR 9284: radius 9, or
-        // from the building's height.
+        // Many small polygons: OpenStreetMap buildings in Manhattan, from the render benchmark's
+        // vector tiles, with radius 9 or a radius from the building's height.
         {"buildings",
          vectorTiles,
          "building",
@@ -163,8 +155,7 @@ const std::vector<Dataset>& datasets() {
         // Long, dense lines: the roads of the same tiles.
         {"roads", vectorTiles, "road", "line", "6", "", "0.2", views(LatLng{40.7264, -73.9929}, 15.0, 16.5)},
         // A mixed real-world set: NOAA's Atlantic storm landfalls, tracks and wind swaths, 2009 to
-        // 2025, the data of GL JS's heatmap example and of sargunv's storm scenes: radius 15, or by
-        // category.
+        // 2025, the data of GL JS's heatmap example, with radius 15 or a radius by category.
         {"storms",
          storms,
          "",
@@ -225,10 +216,13 @@ void renderScene(::benchmark::State& state,
         image = frontend.render(map).image;
     }
 
+    // The share of the frame the heatmap covers, to check that the scene drew. The background is
+    // opaque white: a transparent frame did not draw.
     std::size_t covered = 0;
-    for (std::size_t i = 0; i < image.bytes(); i += 4) {
-        // The background is opaque white: a transparent frame did not draw.
-        covered += image.data[i] < 255 && image.data[i + 3] == 255;
+    for (std::size_t i = 0; i < image.bytes(); i += image.channels) {
+        if (image.data[i] < 255 && image.data[i + 3] == 255) {
+            ++covered;
+        }
     }
     if (covered == 0) {
         state.SkipWithError("The scene drew nothing");
@@ -248,6 +242,9 @@ void renderScene(::benchmark::State& state,
         cpuTime += (stats.encodingTime + stats.renderingTime) * 1000.0;
     }
 
+    // Besides the wall time per frame: the first frame, which parses the tiles and builds the buckets;
+    // the renderer's CPU time per frame, encoding and rendering; GPU memory once the scene is drawn;
+    // and the share of the frame covered.
     const auto frames = static_cast<double>(state.iterations());
     state.counters["load_ms"] = loadTime;
     state.counters["cpu_ms"] = cpuTime / frames;
@@ -266,7 +263,7 @@ void renderScene(::benchmark::State& state,
                     continue;
                 }
                 for (const auto approach : {Approach::Point, Approach::Geometry}) {
-                    // Upstream's benchmark job leaves out names starting with API.
+                    // The Linux CI benchmark job leaves out names starting with API_ (see #1808).
                     const auto name = "API_Heatmap/" + dataset.name + "/" + view.name + "/radius-" +
                                       (byFeature ? "by-feature" : "constant") + "/" + approachName(approach);
                     ::benchmark::RegisterBenchmark(name,

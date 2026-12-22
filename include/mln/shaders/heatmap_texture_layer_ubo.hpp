@@ -17,20 +17,12 @@ static_assert(sizeof(HeatmapTexturePropsUBO) == 5 * 16);
 
 /// One pass over polygon coverage, with heatmap-geometry-mode polygon.
 ///
-/// With `ratio` 0, one direction of the blur: `step` is one texel of the source in the blur's
-/// direction, in texture coordinates, and `sigma` the kernel's spread in those texels where a pixel
-/// of ground spans a pixel of screen. At each pixel the spread is scaled by how many screen pixels a
-/// pixel of ground spans there along `axis`, so that under pitch a polygon's edge narrows with
-/// distance as a line's does. A sigma of 0 copies the source.
-///
-/// With `ratio` above 0, each texel of the target takes the mean of the source over its footprint,
-/// `ratio` texels of the source across and down.
-///
-/// The ground is the map's plane, in pixels at the camera's zoom from its center:
-/// `ground_to_clip` holds the change of clip x and y along a pixel of ground across and down,
-/// `ground_to_clip_w` that of clip w, and `clip_to_ground_w` turns a point of the screen, in
-/// normalized device coordinates, into the reciprocal of its clip w. `half_size` is half the
-/// screen's size in logical pixels.
+/// A pass over heatmap polygon coverage. With `ratio` above 0, each texel takes the mean of the source
+/// over its footprint, `ratio` source texels across and down. Otherwise one direction of the blur:
+/// `step` is one source texel along it, and `sigma` the spread in texels, scaled at each pixel by how
+/// many screen pixels a pixel of ground spans along `axis`; 0 copies the source. The ground terms map
+/// the map's plane, in pixels at the camera's zoom, to clip space and back; `half_size` is half the
+/// screen in logical pixels.
 struct alignas(16) HeatmapBlurPropsUBO {
     /*  0 */ std::array<float, 2> step;
     /*  8 */ float sigma;

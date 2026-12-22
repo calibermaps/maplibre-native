@@ -438,7 +438,7 @@ public final class Property {
   @Retention(RetentionPolicy.SOURCE)
   public @interface TEXT_TRANSFORM {}
 
-  // HEATMAP_GEOMETRY_MODE: How lines and polygons contribute to the heatmap. Each feature is spread out as geometry of at most this type: a polygon contributes over its area with `polygon`, along its outlines with `line`, and at its vertices with `point`. The values follow the geometry types that the `geometry-type` expression returns, `Point`, `LineString` and `Polygon`, but are lowercase, with `line` for `LineString`. The same two overlapping squares, line and pair of points, drawn with each value: ![The same features drawn with heatmap-geometry-mode set to point, line and polygon](assets/heatmap-geometry-mode.png)
+  // HEATMAP_GEOMETRY_MODE: How lines and polygons contribute to the heatmap. Each feature is spread out as geometry of at most this type: a polygon contributes over its area with `polygon`, along its outlines with `line`, and at its vertices with `point`. The values follow the geometry types that the `geometry-type` expression returns, `Point`, `LineString` and `Polygon`, but are lowercase, with `line` for `LineString`.
 
   /**
    * Every vertex of every feature is drawn as a point, so lines and polygon outlines contribute only at their vertices and the inside of a polygon contributes nothing.
@@ -455,10 +455,6 @@ public final class Property {
 
   /**
    * How lines and polygons contribute to the heatmap. Each feature is spread out as geometry of at most this type: a polygon contributes over its area with `polygon`, along its outlines with `line`, and at its vertices with `point`. The values follow the geometry types that the `geometry-type` expression returns, `Point`, `LineString` and `Polygon`, but are lowercase, with `line` for `LineString`.
-
-The same two overlapping squares, line and pair of points, drawn with each value:
-
-![The same features drawn with heatmap-geometry-mode set to point, line and polygon](assets/heatmap-geometry-mode.png)
    */
   @StringDef({
       HEATMAP_GEOMETRY_MODE_POINT,
@@ -678,7 +674,7 @@ The same two overlapping squares, line and pair of points, drawn with each value
   @Retention(RetentionPolicy.SOURCE)
   public @interface HILLSHADE_ILLUMINATION_ANCHOR {}
 
-  // HILLSHADE_METHOD: The hillshade algorithm to use, one of `standard`, `basic`, `combined`, `igor`, or `multidirectional`. ![image](assets/hillshade_methods.png)
+  // HILLSHADE_METHOD: The hillshade algorithm to use, one of `standard`, `basic`, `combined`, `igor`, or `multidirectional`.
 
   /**
    * The legacy hillshade method.
@@ -702,7 +698,7 @@ The same two overlapping squares, line and pair of points, drawn with each value
   public static final String HILLSHADE_METHOD_MULTIDIRECTIONAL = "multidirectional";
 
   /**
-   * The hillshade algorithm to use, one of `standard`, `basic`, `combined`, `igor`, or `multidirectional`. ![image](assets/hillshade_methods.png)
+   * The hillshade algorithm to use, one of `standard`, `basic`, `combined`, `igor`, or `multidirectional`.
    */
   @StringDef({
       HILLSHADE_METHOD_STANDARD,

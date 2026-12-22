@@ -34,7 +34,7 @@ public final class Property {
   public @interface VISIBILITY {}
 
 <% for (const property of properties) { -%>
-  // <%- snakeCaseUpper(property.name) %>: <%- property.doc.replace(/\s*\n+\s*/g, ' ') %>
+  // <%- snakeCaseUpper(property.name) %>: <%- withoutImages(property.doc).replace(/\s*\n+\s*/g, ' ') %>
 
 <% for (const value in property.values) { -%>
   /**
@@ -44,7 +44,7 @@ public final class Property {
 <% } -%>
 
   /**
-   * <%- property.doc %>
+   * <%- javadocText(property.doc) %>
    */
   @StringDef({
   <% for (const value of Object.keys(property.values)) { -%>

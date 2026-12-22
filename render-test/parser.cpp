@@ -1436,9 +1436,12 @@ TestOperations parseTestOperations(TestMetadata& metadata) {
                 return true;
             });
         } else if (operationArray[0].GetString() == resizeOp) {
-            // resize
-            assert(operationArray.Size() == 3u);
-            assert(operationArray[1].IsUint() && operationArray[2].IsUint());
+            // resize: gives the map and the frontend a new size. Unlike GL JS's bare ["resize"], which
+            // measures the container again, this takes the new width and height.
+            if (operationArray.Size() != 3u || !operationArray[1].IsUint() || !operationArray[2].IsUint()) {
+                metadata.errorMessage = "resize needs a width and a height";
+                return {};
+            }
             const mln::Size size{operationArray[1].GetUint(), operationArray[2].GetUint()};
             result.emplace_back([size](TestContext& ctx) {
                 ctx.getFrontend().setSize(size);
