@@ -2,7 +2,7 @@
   "version": 8,
   "metadata": {
     "test": {
-      "description": "Polygons one pixel wide are all as hot, wherever they fall between pixels.",
+      "description": "Known gap: native does not multisample the polygon coverage, so a polygon one pixel wide shows only where it covers a texel's center. GL JS draws all of them as hot.",
       "width": 256,
       "height": 256
     }
