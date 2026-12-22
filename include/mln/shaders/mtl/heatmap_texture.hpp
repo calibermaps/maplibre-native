@@ -177,9 +177,16 @@ half4 fragment fragmentMain(FragmentStage in [[stage_in]],
         return half4(area(in.position.xy, props, image), 1.0, 1.0, 1.0);
     }
 
+    // A copy, as for the quads that add each blur into the density texture.
+    if (props.sigma <= 0.0) {
+        return half4(image.sample(image_sampler, in.pos).r, 1.0, 1.0, 1.0);
+    }
+
     // The spread follows the ground: it is wider where a pixel of ground spans more of the screen.
+    // Below 0.15 texels a neighbor's weight is under 1e-9, so a copy is exact, and the first tap's
+    // weight can no longer round to 0 and make a pair's offset 0 / 0.
     const float sigma = props.sigma * dot(groundScale(in.ndc, props), props.axis);
-    if (sigma < 0.01) {
+    if (sigma < 0.15) {
         return half4(image.sample(image_sampler, in.pos).r, 1.0, 1.0, 1.0);
     }
 

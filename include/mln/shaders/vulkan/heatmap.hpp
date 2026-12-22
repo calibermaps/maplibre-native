@@ -226,8 +226,9 @@ void main() {
     const vec2 end = vec2(in_segment.zw);
     const vec2 corner = vec2(in_corner);
 
-    // The kernel is a Gaussian with sigma = radius / 3, in tile units, as for a point.
-    const float sigma = radius / 3.0 * drawable.extrude_scale;
+    // The kernel is a Gaussian with sigma = radius / 3, in tile units, as for a point, which takes a
+    // negative radius as its size too.
+    const float sigma = abs(radius) / 3.0 * drawable.extrude_scale;
     const float reach = sqrt(max(-2.0 * log(ZERO / max(weight * props.intensity, ZERO)), 0.0));
     const float len = length(end - start);
     const vec2 dir = (end - start) / len;
@@ -268,7 +269,8 @@ layout(set = LAYER_SET_INDEX, binding = idHeatmapEvaluatedPropsUBO) uniform Heat
 float erf_approx(float x) {
     const float a = abs(x);
     const float t = 1.0 / (1.0 + 0.3275911 * a);
-    const float y = 1.0 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * exp(-a * a);
+    const float p = ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t;
+    const float y = 1.0 - p * exp(-a * a);
     return sign(x) * y;
 }
 
@@ -283,7 +285,8 @@ void main() {
     // across the line, times the share of the kernel that falls between the segment's two ends.
     // A long line reaches weight * intensity.
     const float across = exp(-0.5 * frag_coord.y * frag_coord.y);
-    const float along = 0.5 * (erf_approx((frag_length - frag_coord.x) * INV_SQRT2) + erf_approx(frag_coord.x * INV_SQRT2));
+    const float along = 0.5 * (erf_approx((frag_length - frag_coord.x) * INV_SQRT2) +
+                               erf_approx(frag_coord.x * INV_SQRT2));
     const float val = frag_weight * props.intensity * across * along;
 
     out_color = vec4(val, 1.0, 1.0, 1.0);

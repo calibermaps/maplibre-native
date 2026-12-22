@@ -35,8 +35,9 @@ void main(void) {
     highp vec2 start = a_segment.xy;
     highp vec2 end = a_segment.zw;
 
-    // The kernel is a Gaussian with sigma = radius / 3, in tile units, as for a point.
-    highp float sigma = radius / 3.0 * u_extrude_scale;
+    // The kernel is a Gaussian with sigma = radius / 3, in tile units, as for a point, which takes a
+    // negative radius as its size too.
+    highp float sigma = abs(radius) / 3.0 * u_extrude_scale;
     highp float reach = sqrt(max(-2.0 * log(ZERO / max(weight * u_intensity, ZERO)), 0.0));
     highp float len = length(end - start);
     highp vec2 dir = (end - start) / len;

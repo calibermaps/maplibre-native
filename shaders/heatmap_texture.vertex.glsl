@@ -1,5 +1,5 @@
 layout (location = 0) in vec2 a_pos;
-out vec2 v_pos;
+out highp vec2 v_pos;
 
 layout (std140) uniform GlobalPaintParamsUBO {
     highp vec2 u_pattern_atlas_texsize;

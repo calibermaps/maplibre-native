@@ -58,8 +58,9 @@ mediump float radius = u_radius;
     highp vec2 start = a_segment.xy;
     highp vec2 end = a_segment.zw;
 
-    // The kernel is a Gaussian with sigma = radius / 3, in tile units, as for a point.
-    highp float sigma = radius / 3.0 * u_extrude_scale;
+    // The kernel is a Gaussian with sigma = radius / 3, in tile units, as for a point, which takes a
+    // negative radius as its size too.
+    highp float sigma = abs(radius) / 3.0 * u_extrude_scale;
     highp float reach = sqrt(max(-2.0 * log(ZERO / max(weight * u_intensity, ZERO)), 0.0));
     highp float len = length(end - start);
     highp vec2 dir = (end - start) / len;
@@ -96,7 +97,8 @@ in highp float weight;
 highp float erf_approx(highp float x) {
     highp float a = abs(x);
     highp float t = 1.0 / (1.0 + 0.3275911 * a);
-    highp float y = 1.0 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * exp(-a * a);
+    highp float p = ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t;
+    highp float y = 1.0 - p * exp(-a * a);
     return sign(x) * y;
 }
 

@@ -16,7 +16,8 @@ layout (std140) uniform HeatmapEvaluatedPropsUBO {
 highp float erf_approx(highp float x) {
     highp float a = abs(x);
     highp float t = 1.0 / (1.0 + 0.3275911 * a);
-    highp float y = 1.0 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * exp(-a * a);
+    highp float p = ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t;
+    highp float y = 1.0 - p * exp(-a * a);
     return sign(x) * y;
 }
 

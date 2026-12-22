@@ -1,4 +1,4 @@
-in vec2 v_pos;
+in highp vec2 v_pos;
 in highp vec2 v_ndc;
 uniform sampler2D u_image;
 
@@ -53,9 +53,17 @@ void main() {
         return;
     }
 
+    // A copy, as for the quads that add each blur into the density texture.
+    if (u_sigma <= 0.0) {
+        fragColor = vec4(texture(u_image, v_pos).r, 1.0, 1.0, 1.0);
+        return;
+    }
+
     // The spread follows the ground: it is wider where a pixel of ground spans more of the screen.
+    // Below 0.15 texels a neighbor's weight is under 1e-9, so a copy is exact, and the first tap's
+    // weight can no longer round to 0 and make a pair's offset 0 / 0.
     highp float sigma = u_sigma * dot(groundScale(), u_axis);
-    if (sigma < 0.01) {
+    if (sigma < 0.15) {
         fragColor = vec4(texture(u_image, v_pos).r, 1.0, 1.0, 1.0);
         return;
     }

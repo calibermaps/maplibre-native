@@ -201,8 +201,9 @@ fn main(in: VertexInput) -> VertexOutput {
     let end = vec2<f32>(f32(in.segment.z), f32(in.segment.w));
     let corner = vec2<f32>(f32(in.corner.x), f32(in.corner.y));
 
-    // The kernel is a Gaussian with sigma = radius / 3, in tile units, as for a point.
-    let sigma = radius / 3.0 * drawable.extrude_scale;
+    // The kernel is a Gaussian with sigma = radius / 3, in tile units, as for a point, which takes a
+    // negative radius as its size too.
+    let sigma = abs(radius) / 3.0 * drawable.extrude_scale;
     let reach = sqrt(max(-2.0 * log(ZERO / max(weight * props.intensity, ZERO)), 0.0));
     let len = length(end - start);
     let dir = (end - start) / len;
@@ -244,7 +245,8 @@ const INV_SQRT2: f32 = 0.7071067811865476;
 fn erf_approx(x: f32) -> f32 {
     let a = abs(x);
     let t = 1.0 / (1.0 + 0.3275911 * a);
-    let y = 1.0 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * exp(-a * a);
+    let p = ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t;
+    let y = 1.0 - p * exp(-a * a);
     return sign(x) * y;
 }
 

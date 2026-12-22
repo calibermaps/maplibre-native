@@ -38,7 +38,7 @@ struct alignas(16) HeatmapEvaluatedPropsUBO {
 };
 static_assert(sizeof(HeatmapEvaluatedPropsUBO) == 16, "wrong size");
 
-/// The blur of polygons that a pass draws them for
+/// The blur that a pass draws heatmap polygons into.
 struct alignas(16) HeatmapFillPropsUBO {
     /*  0 */ float level;
     /*  4 */ float levels_per_doubling;
@@ -214,8 +214,9 @@ FragmentStage vertex vertexMain(thread const VertexStage vertx [[stage_in]],
     const float2 end = float2(vertx.segment.zw);
     const float2 corner = float2(vertx.corner);
 
-    // The kernel is a Gaussian with sigma = radius / 3, in tile units, as for a point.
-    const float sigma = radius / 3.0 * drawable.extrude_scale;
+    // The kernel is a Gaussian with sigma = radius / 3, in tile units, as for a point, which takes a
+    // negative radius as its size too.
+    const float sigma = abs(radius) / 3.0 * drawable.extrude_scale;
     const float reach = sqrt(max(-2.0 * log(ZERO / max(weight * props.intensity, ZERO)), 0.0));
     const float len = length(end - start);
     const float2 dir = (end - start) / len;
@@ -240,7 +241,8 @@ FragmentStage vertex vertexMain(thread const VertexStage vertx [[stage_in]],
 float erf_approx(float x) {
     const float a = abs(x);
     const float t = 1.0 / (1.0 + 0.3275911 * a);
-    const float y = 1.0 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * exp(-a * a);
+    const float p = ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t;
+    const float y = 1.0 - p * exp(-a * a);
     return sign(x) * y;
 }
 

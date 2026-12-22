@@ -181,9 +181,16 @@ fn main(in: FragmentInput) -> @location(0) vec4<f32> {
         return vec4<f32>(area(in.position.xy), 1.0, 1.0, 1.0);
     }
 
+    // A copy, as for the quads that add each blur into the density texture.
+    if (props.sigma <= 0.0) {
+        return vec4<f32>(textureSampleLevel(image_texture, texture_sampler, in.tex_coord, 0.0).r, 1.0, 1.0, 1.0);
+    }
+
     // The spread follows the ground: it is wider where a pixel of ground spans more of the screen.
+    // Below 0.15 texels a neighbor's weight is under 1e-9, so a copy is exact, and the first tap's
+    // weight can no longer round to 0 and make a pair's offset 0 / 0.
     let sigma = props.sigma * dot(groundScale(in.ndc), props.axis);
-    if (sigma < 0.01) {
+    if (sigma < 0.15) {
         return vec4<f32>(textureSampleLevel(image_texture, texture_sampler, in.tex_coord, 0.0).r, 1.0, 1.0, 1.0);
     }
 
