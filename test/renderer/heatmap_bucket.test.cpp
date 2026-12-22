@@ -220,9 +220,9 @@ TEST(HeatmapBucket, PolygonRadiiRecordLevels) {
 }
 
 TEST(HeatmapBucket, PolygonRadiiRecordAConstantRadius) {
-    // A constant radius never reaches the binders' recorder, so the bucket records it when it is built:
-    // its polygons keep it if the layer's radius comes to depend on feature properties.
+    // The polygons keep a constant radius if the layer's radius comes to depend on feature properties.
     auto bucket = makeBucket("polygon", R"({"heatmap-radius": 10})");
+    addFeature(*bucket, FeatureType::Polygon, {{{10, 10}, {100, 10}, {100, 100}, {10, 100}, {10, 10}}});
     const auto& radii = bucket->polygonRadii.at("heatmap");
     EXPECT_EQ(10.0f, radii.min);
     EXPECT_EQ(10.0f, radii.max);

@@ -458,7 +458,8 @@ public:
                                     .withCanonicalTileID(&canonical),
                                 defaultValue),
         };
-        this->statistics.add(range.min, range.max);
+        this->statistics.add(range.min);
+        this->statistics.add(range.max);
         const AttributeValue value = zoomInterpolatedAttributeValue(attributeValue(range.min),
                                                                     attributeValue(range.max));
         const std::size_t elements = this->getVertexCount();
@@ -501,7 +502,8 @@ public:
             expression.evaluate(EvaluationContext(zoomRange.min, &feature, &state), defaultValue),
             expression.evaluate(EvaluationContext(zoomRange.max, &feature, &state), defaultValue),
         };
-        this->statistics.add(range.min, range.max);
+        this->statistics.add(range.min);
+        this->statistics.add(range.max);
 
         const Vertex value = Vertex{
             zoomInterpolatedAttributeValue(attributeValue(range.min), attributeValue(range.max))};

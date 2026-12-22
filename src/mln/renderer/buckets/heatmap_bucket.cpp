@@ -64,7 +64,8 @@ float radiusLevel(const float radius) {
 HeatmapBucket::HeatmapBucket(const BucketParameters& parameters,
                              const std::vector<Immutable<style::LayerProperties>>& layers)
     : mode(parameters.mode),
-      geometryMode(layersGeometryMode(layers)) {
+      geometryMode(layersGeometryMode(layers)),
+      zoom(parameters.tileID.overscaledZ) {
     for (const auto& layer : layers) {
         const auto& id = layer->baseImpl->id;
         const auto& evaluated = getEvaluated<HeatmapLayerProperties>(layer);
@@ -79,14 +80,47 @@ HeatmapBucket::HeatmapBucket(const BucketParameters& parameters,
             }
         }
         if (fillsPolygons()) {
-            // Both maps are keyed by layer, and their elements stay where they are.
-            auto& radii = polygonRadii[id];
-            fillPaintPropertyBinders.at(id).get<HeatmapRadius>()->statistics.setRecorder(&radii);
-            // A constant radius never reaches the recorder through the binder. The polygons keep it, as
-            // in GL JS, even once the layer's radius comes to depend on feature properties, until the
-            // bucket is built again.
-            if (const auto constant = evaluated.get<HeatmapRadius>().constant()) {
-                radii.record(*constant, *constant);
+            polygonRadii.try_emplace(id);
+            polygonRadiusValues.emplace(id, evaluated.get<HeatmapRadius>());
+        }
+    }
+}
+
+void HeatmapBucket::recordPolygonRadius(const std::string& layerID,
+                                        const GeometryTileFeature& feature,
+                                        const FeatureState& state,
+                                        const CanonicalTileID* canonical) {
+    using style::expression::EvaluationContext;
+    const auto at = [&](const float z) {
+        return polygonRadiusValues.at(layerID).match(
+            [](const float constant) { return constant; },
+            [&](const style::PropertyExpression<float>& expression) {
+                return expression.evaluate(EvaluationContext(z, &feature, &state).withCanonicalTileID(canonical),
+                                           HeatmapRadius::defaultValue());
+            });
+    };
+    polygonRadii.at(layerID).record(at(zoom), at(zoom + 1));
+}
+
+void HeatmapBucket::updatePolygonRadii(const FeatureStates& states,
+                                       const GeometryTileLayer& layer,
+                                       const std::string& layerID) {
+    const auto radius = polygonRadiusValues.find(layerID);
+    if (radius == polygonRadiusValues.end() ||
+        !radius->second.match([](const float) { return false; },
+                              [](const style::PropertyExpression<float>& expression) {
+                                  return detail::usesFeatureState(expression.getExpression());
+                              })) {
+        return;
+    }
+    for (const auto& [id, state] : states) {
+        const auto positions = polygonFeatures.find(id);
+        if (positions == polygonFeatures.end()) {
+            continue;
+        }
+        for (const auto index : positions->second) {
+            if (const auto feature = layer.getFeature(index)) {
+                recordPolygonRadius(layerID, *feature, state, nullptr);
             }
         }
     }
@@ -149,6 +183,7 @@ void HeatmapBucket::update(const FeatureStates& states,
             uploaded = false;
         }
     }
+    updatePolygonRadii(states, layer, layerID);
 }
 
 bool HeatmapBucket::hasData() const {
@@ -177,6 +212,12 @@ void HeatmapBucket::addFeature(const GeometryTileFeature& feature,
         if (fillVertices.elements() != before) {
             for (auto& pair : fillPaintPropertyBinders) {
                 pair.second.populateVertexVectors(feature, fillVertices.elements(), featureIndex, {}, {}, canonical);
+            }
+            for (const auto& pair : polygonRadiusValues) {
+                recordPolygonRadius(pair.first, feature, {}, &canonical);
+            }
+            if (const auto id = featureIDtoString(feature.getID())) {
+                polygonFeatures[*id].push_back(featureIndex);
             }
         }
         return;
