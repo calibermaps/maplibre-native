@@ -135,7 +135,9 @@ void RenderHeatmapLayer::updateColorRamp() {
     }
 }
 
-// As in GL JS: a feature within the radius of a vertex.
+// As in GL JS: with heatmap-geometry-mode polygon a polygon is hit anywhere inside it, with line or
+// polygon a line or polygon outline anywhere within its radius, since its heat spreads that far, and
+// otherwise a feature within the radius of a vertex.
 bool RenderHeatmapLayer::queryIntersectsFeature(const GeometryCoordinates& queryGeometry,
                                                 const GeometryTileFeature& feature,
                                                 const float zoom,
@@ -146,7 +148,17 @@ bool RenderHeatmapLayer::queryIntersectsFeature(const GeometryCoordinates& query
     const auto& evaluated = static_cast<const HeatmapLayerProperties&>(*evaluatedProperties).evaluated;
     const float radius = std::abs(evaluated.evaluate<style::HeatmapRadius>(zoom, feature, featureState)) *
                          pixelsToTileUnits;
-    for (const auto& ring : feature.getGeometries()) {
+    const auto mode = impl_cast(baseImpl).geometryMode();
+    const auto type = feature.getType();
+    const auto& geometry = feature.getGeometries();
+    if (mode == HeatmapGeometryModeType::Polygon && type == FeatureType::Polygon &&
+        util::polygonIntersectsMultiPolygon(queryGeometry, geometry)) {
+        return true;
+    }
+    if (mode != HeatmapGeometryModeType::Point && type != FeatureType::Point) {
+        return util::polygonIntersectsBufferedMultiLine(queryGeometry, geometry, radius);
+    }
+    for (const auto& ring : geometry) {
         for (const auto& point : ring) {
             if (util::polygonIntersectsBufferedPoint(queryGeometry, point, radius)) {
                 return true;

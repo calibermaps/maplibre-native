@@ -21,6 +21,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <optional>
 
 namespace mapbox {
 namespace util {
@@ -290,18 +291,21 @@ void HeatmapBucket::addLineSegment(const Point<int16_t> start, const Point<int16
 }
 
 // The radius a feature is hit within, as GL JS takes it: a constant radius, or the largest radius of any
-// point of the layer. A negative radius counts by its size, as the hit test takes it.
+// point, line or polygon of the layer. A negative radius counts by its size, as the hit test takes it.
 float HeatmapBucket::getQueryRadius(const RenderLayer& layer) const {
     const auto& radius = getEvaluated<HeatmapLayerProperties>(layer.evaluatedProperties).get<HeatmapRadius>();
     if (const auto constant = radius.constant()) {
         return std::abs(*constant);
     }
-    if (const auto it = paintPropertyBinders.find(layer.getID()); it != paintPropertyBinders.end()) {
-        if (const auto max = it->second.statistics<HeatmapRadius>().max()) {
-            return std::abs(*max);
+    std::optional<float> largest;
+    for (const auto* binders : {&paintPropertyBinders, &linePaintPropertyBinders, &fillPaintPropertyBinders}) {
+        if (const auto it = binders->find(layer.getID()); it != binders->end()) {
+            if (const auto max = it->second.statistics<HeatmapRadius>().max()) {
+                largest = std::max(largest.value_or(0.0f), std::abs(*max));
+            }
         }
     }
-    return HeatmapRadius::defaultValue();
+    return largest.value_or(HeatmapRadius::defaultValue());
 }
 
 // Triangulates the part of each polygon inside the tile. Its coverage is drawn from these triangles
