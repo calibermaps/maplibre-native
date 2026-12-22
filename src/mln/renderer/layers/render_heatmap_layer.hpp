@@ -98,6 +98,9 @@ private:
                              const PaintParameters&,
                              const HeatmapPolygonBlurLadder& ladder);
 
+    /// Remove and free the render targets of every polygon blur.
+    void releasePolygonTargets(UniqueChangeRequestVec&);
+
     /// Make the vertices, segments and indices of a quad over a whole texture, if not made yet.
     void ensureTextureQuad();
 

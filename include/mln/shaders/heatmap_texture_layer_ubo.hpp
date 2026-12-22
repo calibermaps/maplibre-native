@@ -15,10 +15,8 @@ struct alignas(16) HeatmapTexturePropsUBO {
 };
 static_assert(sizeof(HeatmapTexturePropsUBO) == 5 * 16);
 
-/// One pass over polygon coverage, with heatmap-geometry-mode polygon.
-///
-/// A pass over heatmap polygon coverage. With `ratio` above 0, each texel takes the mean of the source
-/// over its footprint, `ratio` source texels across and down. Otherwise one direction of the blur:
+/// A pass over heatmap polygon coverage, with heatmap-geometry-mode polygon. With `ratio` above 0, each texel takes the
+/// mean of the source over its footprint, `ratio` source texels across and down. Otherwise one direction of the blur:
 /// `step` is one source texel along it, and `sigma` the spread in texels, scaled at each pixel by how
 /// many screen pixels a pixel of ground spans along `axis`; 0 copies the source. The ground terms map
 /// the map's plane, in pixels at the camera's zoom, to clip space and back; `half_size` is half the

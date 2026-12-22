@@ -1,0 +1,140 @@
+{
+  "version": 8,
+  "metadata": {
+    "test": {
+      "width": 256,
+      "height": 256
+    }
+  },
+  "center": [
+    0,
+    0
+  ],
+  "zoom": 3,
+  "sources": {
+    "geojson": {
+      "type": "geojson",
+      "data": {
+        "type": "FeatureCollection",
+        "features": [
+          {
+            "type": "Feature",
+            "properties": {
+              "side": "left"
+            },
+            "geometry": {
+              "type": "Point",
+              "coordinates": [
+                -14,
+                -4
+              ]
+            }
+          },
+          {
+            "type": "Feature",
+            "properties": {
+              "side": "left"
+            },
+            "geometry": {
+              "type": "Point",
+              "coordinates": [
+                -10,
+                4
+              ]
+            }
+          },
+          {
+            "type": "Feature",
+            "properties": {
+              "side": "left"
+            },
+            "geometry": {
+              "type": "Point",
+              "coordinates": [
+                -6,
+                -2
+              ]
+            }
+          },
+          {
+            "type": "Feature",
+            "properties": {
+              "side": "right"
+            },
+            "geometry": {
+              "type": "Polygon",
+              "coordinates": [
+                [
+                  [
+                    6,
+                    -6
+                  ],
+                  [
+                    18,
+                    -6
+                  ],
+                  [
+                    18,
+                    6
+                  ],
+                  [
+                    6,
+                    6
+                  ],
+                  [
+                    6,
+                    -6
+                  ]
+                ]
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  "layers": [
+    {
+      "id": "background",
+      "type": "background",
+      "paint": {
+        "background-color": "white"
+      }
+    },
+    {
+      "id": "points",
+      "type": "heatmap",
+      "source": "geojson",
+      "filter": [
+        "==",
+        [
+          "get",
+          "side"
+        ],
+        "left"
+      ],
+      "paint": {
+        "heatmap-radius": 20
+      }
+    },
+    {
+      "id": "heatmap",
+      "type": "heatmap",
+      "source": "geojson",
+      "filter": [
+        "==",
+        [
+          "get",
+          "side"
+        ],
+        "right"
+      ],
+      "paint": {
+        "heatmap-radius": 20
+      },
+      "layout": {
+        "heatmap-geometry-mode": "polygon"
+      }
+    }
+  ]
+}

@@ -190,7 +190,7 @@ fn main(in: FragmentInput) -> @location(0) vec4<f32> {
     // Below 0.15 texels a neighbor's weight is under 1e-9, so a copy is exact, and the first tap's
     // weight can no longer round to 0 and make a pair's offset 0 / 0.
     let sigma = props.sigma * dot(groundScale(in.ndc), props.axis);
-    if (sigma < 0.15) {
+    if (!(sigma >= 0.15)) { // also a spread that is not a number
         return vec4<f32>(textureSampleLevel(image_texture, texture_sampler, in.tex_coord, 0.0).r, 1.0, 1.0, 1.0);
     }
 

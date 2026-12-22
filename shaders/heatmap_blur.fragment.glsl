@@ -63,7 +63,7 @@ void main() {
     // Below 0.15 texels a neighbor's weight is under 1e-9, so a copy is exact, and the first tap's
     // weight can no longer round to 0 and make a pair's offset 0 / 0.
     highp float sigma = u_sigma * dot(groundScale(), u_axis);
-    if (sigma < 0.15) {
+    if (!(sigma >= 0.15)) { // also a spread that is not a number
         fragColor = vec4(texture(u_image, v_pos).r, 1.0, 1.0, 1.0);
         return;
     }

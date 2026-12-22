@@ -21,6 +21,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <optional>
 
 namespace mapbox {
 namespace util {
@@ -289,18 +290,22 @@ void HeatmapBucket::addLineSegment(const Point<int16_t> start, const Point<int16
     segment.indexLength += 6;
 }
 
-// The largest radius of any point, line or polygon of the layer, as GL JS takes it.
+// The radius a feature is hit within, as GL JS takes it: a constant radius, or the largest radius of any
+// point, line or polygon of the layer. A negative radius counts by its size, as the hit test takes it.
 float HeatmapBucket::getQueryRadius(const RenderLayer& layer) const {
-    const auto& evaluated = getEvaluated<HeatmapLayerProperties>(layer.evaluatedProperties);
-    float radius = evaluated.get<HeatmapRadius>().constantOr(HeatmapRadius::defaultValue());
+    const auto& radius = getEvaluated<HeatmapLayerProperties>(layer.evaluatedProperties).get<HeatmapRadius>();
+    if (const auto constant = radius.constant()) {
+        return std::abs(*constant);
+    }
+    std::optional<float> largest;
     for (const auto* binders : {&paintPropertyBinders, &linePaintPropertyBinders, &fillPaintPropertyBinders}) {
         if (const auto it = binders->find(layer.getID()); it != binders->end()) {
             if (const auto max = it->second.statistics<HeatmapRadius>().max()) {
-                radius = std::max(radius, std::abs(*max));
+                largest = std::max(largest.value_or(0.0f), std::abs(*max));
             }
         }
     }
-    return radius;
+    return largest.value_or(HeatmapRadius::defaultValue());
 }
 
 // Triangulates the part of each polygon inside the tile. Its coverage is drawn from these triangles
@@ -377,14 +382,16 @@ void HeatmapBucket::addLargePolygon(const GeometryCollection& rings, const std::
         fillSegments.emplace_back(fillVertices.elements(), fillTriangles.elements());
         std::fill(local.begin(), local.end(), absent);
     };
-    startSegment();
+    // A segment is started with the first triangle, so that a polygon with none leaves no empty segment.
+    bool started = false;
 
     for (std::size_t i = 0; i + 2 < indices.size(); i += 3) {
         const std::array<uint32_t, 3> triangle = {indices[i], indices[i + 1], indices[i + 2]};
         const auto added = std::count_if(
             triangle.begin(), triangle.end(), [&](const uint32_t corner) { return local[corner] == absent; });
-        if (fillSegments.back().vertexLength + added > maxVertices) {
+        if (!started || fillSegments.back().vertexLength + added > maxVertices) {
             startSegment();
+            started = true;
         }
         auto& segment = fillSegments.back();
         for (const auto corner : triangle) {

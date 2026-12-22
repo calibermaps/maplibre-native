@@ -32,7 +32,6 @@
 #include <bit>
 #include <cmath>
 #include <limits>
-#include <set>
 #include <unordered_set>
 
 namespace mln {
@@ -185,7 +184,29 @@ void activateRenderTarget(const RenderTargetPtr& renderTarget_, bool activate, U
 
 void RenderHeatmapLayer::markLayerRenderable(bool willRender, UniqueChangeRequestVec& changes) {
     RenderLayer::markLayerRenderable(willRender, changes);
+    if (!willRender) {
+        // A hidden layer draws no polygons: free the blur textures, which update() makes again once it shows.
+        releasePolygonTargets(changes);
+    }
     activateRenderTargets(willRender, changes);
+}
+
+void RenderHeatmapLayer::releasePolygonTargets(UniqueChangeRequestVec& changes) {
+    if (polygonBlurTargets.empty()) {
+        return;
+    }
+    for (const auto& blur : polygonBlurTargets) {
+        stats.drawablesRemoved += blur.polygonTarget()->getLayerGroup(0)->getDrawableCount();
+        for (const auto* target : blur.targets()) {
+            activateRenderTarget(*target, false, changes);
+        }
+    }
+    polygonBlurTargets.clear();
+    if (renderTarget && renderTarget->getLayerGroup(PolygonCompositeLayerIndex)) {
+        stats.drawablesRemoved += renderTarget->getLayerGroup(PolygonCompositeLayerIndex)->getDrawableCount();
+        renderTarget->removeLayerGroup(PolygonCompositeLayerIndex);
+    }
+    polygonPassesStale = true;
 }
 
 std::vector<RenderTargetPtr> RenderHeatmapLayer::orderedRenderTargets() const {
@@ -439,10 +460,8 @@ void RenderHeatmapLayer::update(gfx::ShaderRegistry& shaders,
                                 UniqueChangeRequestVec& changes) {
     if (!renderTiles || renderTiles->empty()) {
         removeAllDrawables();
-        if (!polygonBlurTargets.empty()) {
-            // No polygons are drawn: free the blur textures, as when no tile has polygons.
-            updatePolygonTargets(context, {}, {}, changes);
-        }
+        // No polygons are drawn: free the blur textures, as when no tile has polygons.
+        releasePolygonTargets(changes);
         return;
     }
 

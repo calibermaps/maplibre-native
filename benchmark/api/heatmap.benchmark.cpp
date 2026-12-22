@@ -250,7 +250,7 @@ void renderScene(::benchmark::State& state,
     state.counters["cpu_ms"] = cpuTime / frames;
     state.counters["texture_MB"] = static_cast<double>(stats.memTextures) / 1048576.0;
     state.counters["buffer_MB"] = static_cast<double>(stats.memVertexBuffers + stats.memIndexBuffers) / 1048576.0;
-    state.counters["covered"] = static_cast<double>(covered) / static_cast<double>(image.bytes() / 4);
+    state.counters["covered"] = static_cast<double>(covered) / static_cast<double>(image.bytes() / image.channels);
 }
 
 // Registers one benchmark for each dataset, view, radius and approach that applies: the polygon
