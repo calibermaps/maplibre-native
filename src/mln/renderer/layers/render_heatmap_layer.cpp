@@ -24,6 +24,7 @@
 #include <mln/gfx/shader_registry.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
 #include <unordered_set>
 
@@ -111,17 +112,24 @@ void RenderHeatmapLayer::updateColorRamp() {
     }
 }
 
+// As in GL JS: a feature within the radius of a vertex.
 bool RenderHeatmapLayer::queryIntersectsFeature(const GeometryCoordinates& queryGeometry,
                                                 const GeometryTileFeature& feature,
                                                 const float zoom,
                                                 const TransformState&,
                                                 const float pixelsToTileUnits,
                                                 const mat4&,
-                                                const FeatureState&) const {
-    (void)queryGeometry;
-    (void)feature;
-    (void)zoom;
-    (void)pixelsToTileUnits;
+                                                const FeatureState& featureState) const {
+    const auto& evaluated = static_cast<const HeatmapLayerProperties&>(*evaluatedProperties).evaluated;
+    const float radius = std::abs(evaluated.evaluate<style::HeatmapRadius>(zoom, feature, featureState)) *
+                         pixelsToTileUnits;
+    for (const auto& ring : feature.getGeometries()) {
+        for (const auto& point : ring) {
+            if (util::polygonIntersectsBufferedPoint(queryGeometry, point, radius)) {
+                return true;
+            }
+        }
+    }
     return false;
 }
 

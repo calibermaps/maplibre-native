@@ -12,6 +12,7 @@ MapLibre welcomes participation and contributions from everyone. Please read [`M
 
 - Heatmap layers now apply feature state to `heatmapWeight` and `heatmapRadius`.
 - Heatmap layers no longer count part of the map twice while its tiles load.
+- Heatmap layers answer feature queries, as in MapLibre GL JS: a point within the radius of a vertex.
 
 ## 7.1.0
 

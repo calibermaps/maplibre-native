@@ -5,6 +5,8 @@
 #include <mln/util/constants.hpp>
 #include <mln/util/math.hpp>
 
+#include <cmath>
+
 namespace mln {
 
 using namespace style;
@@ -112,9 +114,19 @@ void HeatmapBucket::addFeature(const GeometryTileFeature& feature,
     }
 }
 
+// The radius a feature is hit within, as GL JS takes it: a constant radius, or the largest radius of any
+// point of the layer. A negative radius counts by its size, as the hit test takes it.
 float HeatmapBucket::getQueryRadius(const RenderLayer& layer) const {
-    (void)layer;
-    return 0;
+    const auto& radius = getEvaluated<HeatmapLayerProperties>(layer.evaluatedProperties).get<HeatmapRadius>();
+    if (const auto constant = radius.constant()) {
+        return std::abs(*constant);
+    }
+    if (const auto it = paintPropertyBinders.find(layer.getID()); it != paintPropertyBinders.end()) {
+        if (const auto max = it->second.statistics<HeatmapRadius>().max()) {
+            return std::abs(*max);
+        }
+    }
+    return HeatmapRadius::defaultValue();
 }
 
 } // namespace mln
