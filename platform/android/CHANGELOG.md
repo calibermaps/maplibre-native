@@ -9,6 +9,7 @@
 ### 🐞 Bug fixes
 
 - Heatmap layers now apply feature state to `heatmap-weight` and `heatmap-radius`.
+- Heatmap layers no longer count part of the map twice while its tiles load.
 
 ## 13.8.1
 

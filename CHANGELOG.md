@@ -36,6 +36,7 @@
 
 - *...Add new stuff here...*
 - [core] Apply feature state to heatmap layers, so a `heatmap-weight` or `heatmap-radius` that reads `feature-state` updates.
+- [core] Leave out a heatmap tile while its parent is drawn in its place, so part of the map is no longer counted twice while tiles load.
 - [OpenGL] Make an offscreen texture again at its new size when it is resized, so a heatmap no longer draws into part of a texture of the old size after the map or its pixel ratio changes.
 - [WebGPU] Recreate a texture when its size changes, so an offscreen render target drawn after a resize no longer fails validation.
 - [core] Apply feature state to a tile once, then only its changes, instead of re-applying the whole stored state to every rendered tile on every frame.

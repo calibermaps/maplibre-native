@@ -11,6 +11,7 @@ MapLibre welcomes participation and contributions from everyone. Please read [`M
 ### Bug fixes
 
 - Heatmap layers now apply feature state to `heatmapWeight` and `heatmapRadius`.
+- Heatmap layers no longer count part of the map twice while its tiles load.
 
 ## 7.1.0
 
