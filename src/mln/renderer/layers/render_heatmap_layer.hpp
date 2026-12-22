@@ -57,6 +57,8 @@ private:
     /// @return The number of drawables actually removed.
     std::size_t removeAllDrawables() override;
 
+    void layerRemoved(UniqueChangeRequestVec&) override;
+
     // Paint properties
     style::HeatmapPaintProperties::Unevaluated unevaluated;
     std::shared_ptr<PremultipliedImage> colorRamp;

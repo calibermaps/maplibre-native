@@ -2533,3 +2533,31 @@ TEST(Map, TileSelectionOptionsPublishUpdates) {
     check(&Map::setTileLodZoomShift, &UpdateParameters::tileLodZoomShift, 1.0);
     check(&Map::setTileLodMode, &UpdateParameters::tileLodMode, TileLodMode::Distance);
 }
+
+TEST(Map, HeatmapLayerRemovalFreesItsTexture) {
+    MapTest<> test;
+    test.map.getStyle().loadJSON(R"STYLE({"version": 8, "sources": {}, "layers": []})STYLE");
+    test.map.jumpTo(CameraOptions().withCenter(LatLng{0, 0}).withZoom(3.0));
+    test.frontend.render(test.map);
+    const auto empty = test.frontend.render(test.map).stats;
+
+    test.map.getStyle().loadJSON(R"STYLE({
+      "version": 8,
+      "sources": {
+        "geojson": {"type": "geojson", "data": {"type": "Point", "coordinates": [0, 0]}}
+      },
+      "layers": [{"id": "heatmap", "type": "heatmap", "source": "geojson"}]
+    })STYLE");
+    test.map.jumpTo(CameraOptions().withCenter(LatLng{0, 0}).withZoom(3.0));
+    const auto drawn = test.frontend.render(test.map).stats;
+    if (drawn.numActiveTextures == 0) {
+        GTEST_SKIP() << "The backend does not count its textures";
+    }
+    EXPECT_GT(drawn.numActiveTextures, empty.numActiveTextures);
+
+    // Removing the layer removes its render targets with it, which used to stay with the renderer.
+    test.map.getStyle().removeLayer("heatmap");
+    test.frontend.render(test.map);
+    const auto removed = test.frontend.render(test.map).stats;
+    EXPECT_EQ(empty.numActiveTextures, removed.numActiveTextures);
+}
