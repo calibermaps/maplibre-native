@@ -146,7 +146,7 @@ struct ShaderSource<BuiltIn::HeatmapLineShader, gfx::Backend::Type::WebGPU> {
     static constexpr const char* name = "HeatmapLineShader";
     static const std::array<AttributeInfo, 4> attributes;
     static constexpr std::array<AttributeInfo, 0> instanceAttributes{};
-    static const std::array<TextureInfo, 0> textures;
+    static const std::array<TextureInfo, 1> textures;
 
     static constexpr auto vertex = R"(
 struct VertexInput {
@@ -172,7 +172,13 @@ struct HeatmapDrawableUBO {
     extrude_scale: f32,
     weight_t: f32,
     radius_t: f32,
-    pad1: f32,
+    depth_enabled: f32,
+    dem_coords: vec4<f32>,
+    dem_unpack: vec4<f32>,
+    dem_dim: f32,
+    dem_exaggeration: f32,
+    dem_enabled: f32,
+    units_to_pixels_y: f32,
 };
 
 struct HeatmapEvaluatedPropsUBO {
@@ -190,6 +196,8 @@ struct GlobalIndexUBO {
 @group(0) @binding(1) var<uniform> globalIndex: GlobalIndexUBO;
 @group(0) @binding(2) var<storage, read> drawableVector: array<HeatmapDrawableUBO>;
 @group(0) @binding(4) var<uniform> props: HeatmapEvaluatedPropsUBO;
+@group(1) @binding(0) var dem_sampler: sampler;
+@group(1) @binding(1) var dem_texture: texture_2d<f32>;
 
 // Effective "0" in the kernel density texture, as in the point shader: the quad reaches as far
 // from the segment as the kernel stays above it.
@@ -231,7 +239,13 @@ fn main(in: VertexInput) -> VertexOutput {
     let across = corner.y * reach * sigma;
     let pos = start + dir * along + normal * across;
 
-    out.position = drawable.matrix * vec4<f32>(pos, 0.0, 1.0);
+    // With 3D terrain on, each end of the segment sits at its own elevation, and the quad follows the
+    // slope between them on past the ends, so that the segments of a line meet, as in GL JS.
+    let start_elevation = get_elevation(start, dem_texture, dem_sampler, drawable.dem_coords, drawable.dem_unpack, drawable.dem_dim, drawable.dem_exaggeration, drawable.dem_enabled);
+    let end_elevation = get_elevation(end, dem_texture, dem_sampler, drawable.dem_coords, drawable.dem_unpack, drawable.dem_dim, drawable.dem_exaggeration, drawable.dem_enabled);
+    let elevation = start_elevation + (end_elevation - start_elevation) * along / len;
+
+    out.position = drawable.matrix * vec4<f32>(pos, elevation, 1.0);
     out.weight = weight;
     // Distances from the segment's start, in units of sigma.
     out.coord = vec2<f32>(along, across) / sigma;
@@ -289,7 +303,7 @@ struct ShaderSource<BuiltIn::HeatmapFillShader, gfx::Backend::Type::WebGPU> {
     static constexpr const char* name = "HeatmapFillShader";
     static const std::array<AttributeInfo, 3> attributes;
     static constexpr std::array<AttributeInfo, 0> instanceAttributes{};
-    static const std::array<TextureInfo, 0> textures;
+    static const std::array<TextureInfo, 1> textures;
 
     static constexpr auto vertex = R"(
 struct VertexInput {
@@ -316,7 +330,13 @@ struct HeatmapDrawableUBO {
     extrude_scale: f32,
     weight_t: f32,
     radius_t: f32,
-    pad1: f32,
+    depth_enabled: f32,
+    dem_coords: vec4<f32>,
+    dem_unpack: vec4<f32>,
+    dem_dim: f32,
+    dem_exaggeration: f32,
+    dem_enabled: f32,
+    units_to_pixels_y: f32,
 };
 
 struct HeatmapEvaluatedPropsUBO {
@@ -344,6 +364,8 @@ struct GlobalIndexUBO {
 @group(0) @binding(2) var<storage, read> drawableVector: array<HeatmapDrawableUBO>;
 @group(0) @binding(4) var<uniform> props: HeatmapEvaluatedPropsUBO;
 @group(0) @binding(5) var<uniform> fill: HeatmapFillPropsUBO;
+@group(1) @binding(0) var dem_sampler: sampler;
+@group(1) @binding(1) var dem_texture: texture_2d<f32>;
 
 @vertex
 fn main(in: VertexInput) -> VertexOutput {
@@ -373,7 +395,9 @@ fn main(in: VertexInput) -> VertexOutput {
     }
 
     let pos = vec2<f32>(f32(in.position.x), f32(in.position.y));
-    out.position = drawable.matrix * vec4<f32>(pos, 0.0, 1.0);
+    // With 3D terrain on, each vertex sits at the terrain's elevation, as in GL JS.
+    let elevation = get_elevation(pos, dem_texture, dem_sampler, drawable.dem_coords, drawable.dem_unpack, drawable.dem_dim, drawable.dem_exaggeration, drawable.dem_enabled);
+    out.position = drawable.matrix * vec4<f32>(pos, elevation, 1.0);
     // Shrinks the screen to the middle of the texture, which leaves the margin around it to what
     // lies just past the screen's edges.
     out.position = vec4<f32>(out.position.xy * fill.screen_share, out.position.zw);

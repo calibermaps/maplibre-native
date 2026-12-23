@@ -140,6 +140,17 @@ public:
     const MapMode mode;
     const style::HeatmapGeometryModeType geometryMode;
 
+    /// `line` with a vertex added wherever it crosses the edge of one of the cells, 16 to each side of
+    /// the tile, that lines and polygons are split into so that they follow the terrain.
+    static GeometryCoordinates subdivideLine(const GeometryCoordinates& line);
+
+    /// Adds to `vertices` and `triangles` the triangles `indices` of `corners`, each split into its parts
+    /// in those cells.
+    static void subdivideTriangles(const GeometryCoordinates& corners,
+                                   const std::vector<uint32_t>& indices,
+                                   GeometryCoordinates& vertices,
+                                   std::vector<uint32_t>& triangles);
+
 private:
     /// Whether lines are spread along their length rather than drawn at their vertices, with
     /// heatmap-geometry-mode line or polygon. Polygon outlines are spread too with line.

@@ -16,8 +16,17 @@ layout (std140) uniform HeatmapDrawableUBO {
     // Interpolations
     lowp float u_weight_t;
     lowp float u_radius_t;
-    lowp float drawable_pad1;
+    lowp float u_depth_enabled;
+    // 3D terrain elevation
+    highp vec4 u_dem_coords;
+    highp vec4 u_dem_unpack;
+    highp float u_dem_dim;
+    highp float u_dem_exaggeration;
+    lowp float u_dem_enabled;
+    highp float u_units_to_pixels_y;
 };
+
+uniform sampler2D u_dem;
 
 layout (std140) uniform HeatmapEvaluatedPropsUBO {
     highp float u_weight;
@@ -68,7 +77,9 @@ highp float radius = u_radius;
         return;
     }
 
-    gl_Position = u_matrix * vec4(a_pos, 0, 1);
+    // With 3D terrain on, each vertex sits at the terrain's elevation, as in GL JS.
+    highp float elevation = get_elevation(a_pos, u_dem, u_dem_coords, u_dem_unpack, u_dem_dim, u_dem_exaggeration, u_dem_enabled);
+    gl_Position = u_matrix * vec4(a_pos, elevation, 1);
     // Shrinks the screen to the middle of the texture, which leaves the margin around it to what
     // lies just past the screen's edges.
     gl_Position.xy *= u_screen_share;
