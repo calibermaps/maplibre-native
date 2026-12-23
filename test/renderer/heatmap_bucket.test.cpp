@@ -205,6 +205,27 @@ TEST(HeatmapBucket, PolygonTrianglesAreSplitAtCellEdges) {
     EXPECT_EQ(1024.0 * 1024.0, area);
 }
 
+TEST(HeatmapBucket, PolygonTrianglesAtAnyAngleAreSplitAtCellEdges) {
+    const GeometryCoordinates corners{{0, 0}, {1000, 300}, {200, 900}};
+    GeometryCoordinates vertices;
+    std::vector<uint32_t> triangles;
+    HeatmapBucket::subdivideTriangles(corners, {0, 1, 2}, vertices, triangles);
+
+    ASSERT_FALSE(triangles.empty());
+    ASSERT_EQ(0u, triangles.size() % 3);
+    double area = 0;
+    for (std::size_t i = 0; i < triangles.size(); i += 3) {
+        const auto& a = vertices[triangles[i]];
+        const auto& b = vertices[triangles[i + 1]];
+        const auto& c = vertices[triangles[i + 2]];
+        area += std::abs(double(b.x - a.x) * (c.y - a.y) - double(c.x - a.x) * (b.y - a.y)) / 2;
+        EXPECT_EQ(std::min({a.x, b.x, c.x}) / 512, (std::max({a.x, b.x, c.x}) - 1) / 512);
+        EXPECT_EQ(std::min({a.y, b.y, c.y}) / 512, (std::max({a.y, b.y, c.y}) - 1) / 512);
+    }
+    // 420000 before splitting; the corners of the parts are rounded to whole tile units.
+    EXPECT_NEAR(420000.0, area, 420000.0 * 1e-2);
+}
+
 TEST(HeatmapBucket, PolygonHolesAreKept) {
     auto bucket = makeBucket("polygon");
     addFeature(*bucket,
