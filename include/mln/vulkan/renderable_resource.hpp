@@ -26,6 +26,8 @@ public:
 
     const vk::Extent2D& getExtent() const { return extent; }
     const vk::UniqueRenderPass& getRenderPass() const { return renderPass; }
+    /// The samples to each pixel that the render pass draws with
+    vk::SampleCountFlagBits getSamples() const { return samples; }
     virtual const vk::UniqueFramebuffer& getFramebuffer() const = 0;
     virtual float getRotation() const { return 0.0f; }
 
@@ -34,6 +36,7 @@ protected:
 
     vk::Extent2D extent;
     vk::UniqueRenderPass renderPass;
+    vk::SampleCountFlagBits samples{vk::SampleCountFlagBits::e1};
 };
 
 // A bounded acquire expired before the frame recorded or submitted GPU work.

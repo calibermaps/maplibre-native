@@ -315,6 +315,11 @@ constexpr int PolygonMaxScale = 16;
 // its heat change as the map moves.
 constexpr int MaxPolygonAreaRatio = 8;
 
+// The most samples to each texel that polygons are drawn with, as in GL JS, so that one narrower than a
+// texel adds about the part of it that it covers, rather than all of it or none depending on whether
+// it covers the texel's center.
+constexpr uint32_t PolygonSamples = 4;
+
 // The widest spread, in texels, that the blur shader reaches 3 sigma for: it reaches at most
 // PolygonMaxBlurReach texels to each side. Past this the polygon textures get coarser rather than the
 // blur getting cut short.
@@ -959,11 +964,15 @@ void RenderHeatmapLayer::updatePolygonTargets(gfx::Context& context,
     while (polygonBlurTargets.size() < sizes.size()) {
         const auto& sized = sizes[polygonBlurTargets.size()];
 
+        // Polygons are drawn with several samples to each texel into the area texture, or the coverage
+        // texture where there is none.
         PolygonBlurTargets blur;
         if (!sized.areaSize.isEmpty()) {
-            blur.area = context.createRenderTarget(sized.areaSize, gfx::TextureChannelDataType::HalfFloat);
+            blur.area = context.createRenderTarget(
+                sized.areaSize, gfx::TextureChannelDataType::HalfFloat, PolygonSamples);
         }
-        blur.coverage = context.createRenderTarget(sized.size, gfx::TextureChannelDataType::HalfFloat);
+        blur.coverage = context.createRenderTarget(
+            sized.size, gfx::TextureChannelDataType::HalfFloat, sized.areaSize.isEmpty() ? PolygonSamples : 1);
         blur.blur = context.createRenderTarget(sized.size, gfx::TextureChannelDataType::HalfFloat);
         blur.blurred = context.createRenderTarget(sized.size, gfx::TextureChannelDataType::HalfFloat);
         if ((!sized.areaSize.isEmpty() && !blur.area) || !blur.coverage || !blur.blur || !blur.blurred) {

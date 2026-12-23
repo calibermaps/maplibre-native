@@ -93,8 +93,14 @@ gfx::Texture2D& Texture2D::setUsage(Texture2DUsage value) noexcept {
     return *this;
 }
 
+gfx::Texture2D& Texture2D::setSamples(vk::SampleCountFlagBits value) noexcept {
+    samples = value;
+    textureDirty = true;
+    return *this;
+}
+
 size_t Texture2D::getDataSize() const noexcept {
-    return Texture2D::getPixelStride() * size.width * size.height;
+    return Texture2D::getPixelStride() * size.width * size.height * static_cast<size_t>(samples);
 }
 
 size_t Texture2D::getPixelStride() const noexcept {
@@ -320,6 +326,13 @@ void Texture2D::createTexture() {
                          vk::ImageUsageFlagBits::eTransferDst | vk::ImageUsageFlagBits::eTransferSrc;
             imageTiling = vk::ImageTiling::eLinear;
             break;
+
+        case Texture2DUsage::MultisampledAttachment:
+            // Its samples are only kept for the length of the pass that resolves them.
+            imageUsage = vk::ImageUsageFlags() | vk::ImageUsageFlagBits::eColorAttachment |
+                         vk::ImageUsageFlagBits::eTransientAttachment;
+            imageTiling = vk::ImageTiling::eOptimal;
+            break;
     }
 
     const auto imageCreateInfo = vk::ImageCreateInfo()
@@ -328,7 +341,9 @@ void Texture2D::createTexture() {
                                      .setExtent({size.width, size.height, 1})
                                      .setMipLevels(getMipLevels())
                                      .setArrayLayers(1)
-                                     .setSamples(vk::SampleCountFlagBits::e1)
+                                     .setSamples(textureUsage == Texture2DUsage::MultisampledAttachment
+                                                     ? samples
+                                                     : vk::SampleCountFlagBits::e1)
                                      .setTiling(imageTiling)
                                      .setUsage(imageUsage)
                                      .setSharingMode(vk::SharingMode::eExclusive)
@@ -339,6 +354,10 @@ void Texture2D::createTexture() {
     if (textureUsage != Texture2DUsage::Read) {
         allocCreateInfo.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
         allocCreateInfo.requiredFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+        if (textureUsage == Texture2DUsage::MultisampledAttachment) {
+            // Tile-based GPUs keep the samples in tile memory, and need no memory for them.
+            allocCreateInfo.preferredFlags = VK_MEMORY_PROPERTY_LAZILY_ALLOCATED_BIT;
+        }
     } else {
         allocCreateInfo.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
         allocCreateInfo.requiredFlags = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
@@ -380,6 +399,8 @@ void Texture2D::createTexture() {
     // it's layout is managed by the render pass
     if (textureUsage == Texture2DUsage::Attachment) {
         imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal;
+    } else if (textureUsage == Texture2DUsage::MultisampledAttachment) {
+        imageLayout = vk::ImageLayout::eColorAttachmentOptimal;
     } else {
         imageLayout = imageCreateInfo.initialLayout;
     }

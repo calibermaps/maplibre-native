@@ -8,10 +8,14 @@ namespace gl {
 
 class OffscreenTextureResource final : public gl::RenderableResource {
 public:
-    OffscreenTextureResource(gl::Context& context_, const Size size_, const gfx::TextureChannelDataType type_)
+    OffscreenTextureResource(gl::Context& context_,
+                             const Size size_,
+                             const gfx::TextureChannelDataType type_,
+                             const uint32_t samples_)
         : context(context_),
           size(size_),
-          type(type_) {
+          type(type_),
+          samples(samples_) {
         assert(!size.isEmpty());
         texture = context.createTexture2D();
         texture->setSize(size);
@@ -28,19 +32,29 @@ public:
         // The texture may have been given a new size since it was made: make it and its framebuffer again
         // at that size, as the Metal, Vulkan and WebGPU offscreen textures do.
         if (framebuffer && framebuffer->size != texture->getSize()) {
+            multisampled.reset();
             framebuffer.reset();
         }
         if (!framebuffer) {
             size = texture->getSize();
             texture->create();
             framebuffer = context.createFramebuffer(*texture);
-        } else {
-            context.bindFramebuffer = framebuffer->framebuffer;
+            if (samples > 1) {
+                multisampled = context.createMultisampledFramebuffer(size, type, samples);
+            }
         }
+        // Draw into the multisampled framebuffer, if there is one, and average it into the texture on `swap`.
+        context.bindFramebuffer = multisampled ? multisampled->framebuffer : framebuffer->framebuffer;
 
         context.activeTextureUnit = 0;
         context.scissorTest = {.x = 0, .y = 0, .width = 0, .height = 0};
         context.viewport = {.x = 0, .y = 0, .size = size};
+    }
+
+    void swap() override {
+        if (multisampled && framebuffer) {
+            context.resolveFramebuffer(*multisampled, *framebuffer);
+        }
     }
 
     PremultipliedImage readStillImage() {
@@ -59,11 +73,16 @@ private:
     Size size;
     gfx::Texture2DPtr texture;
     const gfx::TextureChannelDataType type;
+    const uint32_t samples;
     std::optional<gl::Framebuffer> framebuffer;
+    std::optional<gl::MultisampledFramebuffer> multisampled;
 };
 
-OffscreenTexture::OffscreenTexture(gl::Context& context, const Size size_, const gfx::TextureChannelDataType type)
-    : gfx::OffscreenTexture(size_, std::make_unique<OffscreenTextureResource>(context, size_, type)) {}
+OffscreenTexture::OffscreenTexture(gl::Context& context,
+                                   const Size size_,
+                                   const gfx::TextureChannelDataType type,
+                                   const uint32_t samples)
+    : gfx::OffscreenTexture(size_, std::make_unique<OffscreenTextureResource>(context, size_, type, samples)) {}
 
 bool OffscreenTexture::isRenderable() {
     try {

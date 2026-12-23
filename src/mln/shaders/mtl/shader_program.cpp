@@ -8,6 +8,7 @@
 #include <mln/mtl/vertex_attribute.hpp>
 #include <mln/shaders/program_parameters.hpp>
 #include <mln/shaders/shader_manifest.hpp>
+#include <mln/util/hash.hpp>
 #include <mln/util/logging.hpp>
 
 #include <Metal/MTLLibrary.hpp>
@@ -84,15 +85,29 @@ MTLRenderPipelineStatePtr ShaderProgram::getRenderPipelineState(const gfx::Rende
                                                                 const MTLVertexDescriptorPtr& vertexDescriptor,
                                                                 const gfx::ColorMode& colorMode,
                                                                 const std::optional<std::size_t> reuseHash) const {
-    if (reuseHash.has_value()) {
+    const auto& renderableResource = renderable.getResource<RenderableResource>();
+
+    // A pipeline draws with as many samples to each pixel as the texture it draws into has.
+    NS::UInteger sampleCount = 1;
+    if (const auto& rpd = renderableResource.getRenderPassDescriptor()) {
+        if (auto* colorTarget = rpd->colorAttachments()->object(0)) {
+            if (auto* tex = colorTarget->texture()) {
+                sampleCount = tex->sampleCount();
+            }
+        }
+    }
+    std::optional<std::size_t> cacheKey = reuseHash;
+    if (cacheKey && sampleCount > 1) {
+        cacheKey = util::hash(*cacheKey, sampleCount);
+    }
+
+    if (cacheKey.has_value()) {
         // we'd like to reuse a previous value
-        if (auto it = renderPipelineStateCache.find(reuseHash.value()); it != renderPipelineStateCache.end())
+        if (auto it = renderPipelineStateCache.find(cacheKey.value()); it != renderPipelineStateCache.end())
             return it->second;
     }
 
     auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
-
-    const auto& renderableResource = renderable.getResource<RenderableResource>();
 
     auto colorFormat = MTL::PixelFormat::PixelFormatBGRA8Unorm;
     std::optional<MTL::PixelFormat> depthFormat = std::nullopt;
@@ -159,6 +174,7 @@ MTLRenderPipelineStatePtr ShaderProgram::getRenderPipelineState(const gfx::Rende
     if (stencilFormat) {
         desc->setStencilAttachmentPixelFormat(*stencilFormat);
     }
+    desc->setRasterSampleCount(sampleCount);
 
     NS::Error* error = nullptr;
     const auto& device = backend.getDevice();
@@ -171,9 +187,9 @@ MTLRenderPipelineStatePtr ShaderProgram::getRenderPipelineState(const gfx::Rende
         assert(false);
     }
 
-    if (reuseHash.has_value()) {
+    if (cacheKey.has_value()) {
         // store the value for future reuse
-        renderPipelineStateCache[reuseHash.value()] = rps;
+        renderPipelineStateCache[cacheKey.value()] = rps;
     }
 
     return rps;

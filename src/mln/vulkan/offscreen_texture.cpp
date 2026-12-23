@@ -9,7 +9,10 @@ namespace vulkan {
 
 class OffscreenTextureResource final : public RenderableResource {
 public:
-    OffscreenTextureResource(RendererBackend& backend_, const Size size, const gfx::TextureChannelDataType type_)
+    OffscreenTextureResource(RendererBackend& backend_,
+                             const Size size,
+                             const gfx::TextureChannelDataType type_,
+                             const uint32_t maxSamples)
         : RenderableResource(backend_),
           type(type_) {
         assert(!size.isEmpty());
@@ -27,12 +30,30 @@ public:
                                          .wrapV = gfx::TextureWrapType::Clamp});
         texture.setUsage(Texture2DUsage::Attachment);
 
+        // Draw with as many samples to each pixel as the device can, up to `maxSamples`, into a texture that the
+        // render pass resolves into the color texture.
+        const auto supported = backend.getDeviceProperties().limits.framebufferColorSampleCounts;
+        for (uint32_t n = 2; n <= maxSamples; n *= 2) {
+            if (supported & static_cast<vk::SampleCountFlagBits>(n)) {
+                samples = static_cast<vk::SampleCountFlagBits>(n);
+            }
+        }
+        if (samples != vk::SampleCountFlagBits::e1) {
+            multisampledTexture = backend.getContext().createTexture2D();
+            auto& multisampled = static_cast<Texture2D&>(*multisampledTexture);
+            multisampled.setSize(size);
+            multisampled.setFormat(gfx::TexturePixelType::RGBA, type);
+            multisampled.setUsage(Texture2DUsage::MultisampledAttachment);
+            multisampled.setSamples(samples);
+        }
+
         backend.getContext().renderingStats().numFrameBuffers++;
     }
 
     ~OffscreenTextureResource() noexcept override {
         framebuffer.reset();
         renderPass.reset();
+        multisampledTexture.reset();
         colorTexture.reset();
 
         backend.getContext().renderingStats().numFrameBuffers--;
@@ -40,9 +61,18 @@ public:
 
     void bind() override {
         auto& texture = static_cast<Texture2D&>(*colorTexture);
-        const bool dirty = texture.isDirty();
+        bool dirty = texture.isDirty();
 
         colorTexture->create();
+        if (multisampledTexture) {
+            // Follow the color texture to a new size.
+            auto& multisampled = static_cast<Texture2D&>(*multisampledTexture);
+            if (multisampled.getSize() != texture.getSize()) {
+                multisampled.setSize(texture.getSize());
+            }
+            dirty = dirty || multisampled.isDirty();
+            multisampledTexture->create();
+        }
         createRenderPass();
 
         if (dirty) {
@@ -84,9 +114,23 @@ public:
 
         const vk::AttachmentReference colorAttachmentRef(0, vk::ImageLayout::eColorAttachmentOptimal);
 
-        const auto subpass = vk::SubpassDescription(vk::SubpassDescriptionFlags())
-                                 .setPipelineBindPoint(vk::PipelineBindPoint::eGraphics)
-                                 .setColorAttachments(colorAttachmentRef);
+        auto subpass = vk::SubpassDescription(vk::SubpassDescriptionFlags())
+                           .setPipelineBindPoint(vk::PipelineBindPoint::eGraphics)
+                           .setColorAttachments(colorAttachmentRef);
+
+        // With several samples to each pixel, attachment 0 is drawn into, and its mean resolved into attachment 1,
+        // the color texture, at the end of the pass.
+        std::vector<vk::AttachmentDescription> attachments{colorAttachment};
+        const vk::AttachmentReference resolveAttachmentRef(1, vk::ImageLayout::eColorAttachmentOptimal);
+        if (multisampledTexture) {
+            attachments[0]
+                .setSamples(samples)
+                .setStoreOp(vk::AttachmentStoreOp::eDontCare)
+                .setFinalLayout(vk::ImageLayout::eColorAttachmentOptimal);
+            attachments.push_back(
+                vk::AttachmentDescription(colorAttachment).setLoadOp(vk::AttachmentLoadOp::eDontCare));
+            subpass.setPResolveAttachments(&resolveAttachmentRef);
+        }
 
         const auto subpassSrcStageMask = vk::PipelineStageFlags() | vk::PipelineStageFlagBits::eColorAttachmentOutput |
                                          vk::PipelineStageFlagBits::eLateFragmentTests;
@@ -108,7 +152,7 @@ public:
                                            .setDstAccessMask(subpassDstAccessMask);
 
         const auto renderPassCreateInfo = vk::RenderPassCreateInfo()
-                                              .setAttachments(colorAttachment)
+                                              .setAttachments(attachments)
                                               .setSubpasses(subpass)
                                               .setDependencies(subpassDependency);
 
@@ -129,10 +173,15 @@ public:
         extent.width = textureSize.width;
         extent.height = textureSize.height;
 
+        std::vector<vk::ImageView> views;
+        if (multisampledTexture) {
+            views.push_back(static_cast<Texture2D&>(*multisampledTexture).getVulkanImageView().get());
+        }
+        views.push_back(texture.getVulkanImageView().get());
+
         const auto framebufferCreateInfo = vk::FramebufferCreateInfo()
                                                .setRenderPass(renderPass.get())
-                                               .setAttachments(texture.getVulkanImageView().get())
-                                               .setAttachmentCount(1)
+                                               .setAttachments(views)
                                                .setWidth(extent.width)
                                                .setHeight(extent.height)
                                                .setLayers(1);
@@ -145,6 +194,7 @@ private:
     const gfx::TextureChannelDataType type;
 
     gfx::Texture2DPtr colorTexture;
+    gfx::Texture2DPtr multisampledTexture;
     vk::UniqueFramebuffer framebuffer;
 };
 
@@ -152,8 +202,10 @@ OffscreenTexture::OffscreenTexture(Context& context,
                                    const Size size_,
                                    const gfx::TextureChannelDataType type,
                                    [[maybe_unused]] bool depth,
-                                   [[maybe_unused]] bool stencil)
-    : gfx::OffscreenTexture(size_, std::make_unique<OffscreenTextureResource>(context.getBackend(), size_, type)) {
+                                   [[maybe_unused]] bool stencil,
+                                   const uint32_t samples)
+    : gfx::OffscreenTexture(size_,
+                            std::make_unique<OffscreenTextureResource>(context.getBackend(), size_, type, samples)) {
     assert(!depth);
     assert(!stencil);
 }
