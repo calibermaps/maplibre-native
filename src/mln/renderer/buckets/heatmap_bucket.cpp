@@ -379,6 +379,11 @@ void HeatmapBucket::addPolygons(const GeometryCollection& geometry) {
         }
         constexpr std::size_t maxVertices = std::numeric_limits<uint16_t>::max();
         const std::vector<uint32_t> indices = mapbox::earcut(clipped);
+        // A ring that clipping has left with no area, such as one along the edge of a tile, has no
+        // triangles, and adds nothing.
+        if (indices.empty()) {
+            continue;
+        }
 
         if (totalVertices > maxVertices) {
             addLargePolygon(clipped, indices);

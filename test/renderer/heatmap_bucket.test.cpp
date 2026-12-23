@@ -166,6 +166,15 @@ TEST(HeatmapBucket, PolygonsAreClippedToTheTile) {
     EXPECT_EQ(2u * 3, bucket->fillSegments.front().indexLength);
 }
 
+TEST(HeatmapBucket, PolygonsWithNoAreaInTheTileAddNothing) {
+    auto bucket = makeBucket("polygon");
+    // Inside the tile only along its left edge, as a polygon across the antimeridian can be.
+    addFeature(*bucket, FeatureType::Polygon, {{{-100, 0}, {0, 0}, {0, 100}, {-100, 100}, {-100, 0}}});
+
+    EXPECT_TRUE(fillVertices(*bucket).empty());
+    EXPECT_TRUE(bucket->fillSegments.empty());
+}
+
 TEST(HeatmapBucket, PolygonHolesAreKept) {
     auto bucket = makeBucket("polygon");
     addFeature(*bucket,
