@@ -31,6 +31,7 @@ enum class BuiltIn {
     HeatmapFillShader,
     HeatmapTextureShader,
     HeatmapBlurShader,
+    HeatmapScaleShader,
     HillshadePrepareShader,
     ColorReliefShader,
     HillshadeShader,
