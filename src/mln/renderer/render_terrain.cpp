@@ -650,8 +650,7 @@ void RenderTerrain::prepareDEMComposites(const std::vector<UnwrappedTileID>& til
 void RenderTerrain::beginDEMFrame() {
     ++demUpdateCounter;
     compositesMadeThisFrame = 0;
-    compositesPutOff = false;
-    compositesMadeWhileDrawing = false;
+    compositesPending = false;
     drawingDEMFrame = false;
 }
 
@@ -676,8 +675,7 @@ void RenderTerrain::update(RenderOrchestrator& orchestrator,
     prepareSource(orchestrator);
     // A frame that returns below before beginDEMFrame must not report the last frame's put-together heights as
     // still pending, or every frame after it would be drawn again.
-    compositesPutOff = false;
-    compositesMadeWhileDrawing = false;
+    compositesPending = false;
     drawingDEMFrame = false;
 
     // Create layer group if we don't have one (including after rebuild)
@@ -1622,7 +1620,7 @@ RenderTerrain::DEMComposite* RenderTerrain::finerDEMTexture(const UnwrappedTileI
     }
     // A few a frame: the texture made earlier, if any, stands until a later frame makes it again
     if (compositesMadeThisFrame >= maxCompositesMadePerFrame) {
-        compositesPutOff = true;
+        compositesPending = true;
         return made != demComposites.end() && made->second.texture ? &made->second : nullptr;
     }
     ++compositesMadeThisFrame;
@@ -1675,7 +1673,7 @@ RenderTerrain::DEMComposite* RenderTerrain::finerDEMTexture(const UnwrappedTileI
             entry.texture->create();
             entry.texture->upload();
         } else if (entry.texture) {
-            compositesMadeWhileDrawing = true;
+            compositesPending = true;
         }
     }
     DEMComposite& stored = demComposites.insert_or_assign(tileID, std::move(entry)).first->second;
