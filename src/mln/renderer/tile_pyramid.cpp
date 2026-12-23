@@ -11,6 +11,7 @@
 #include <mln/renderer/query.hpp>
 #include <mln/map/transform.hpp>
 #include <mln/math/clamp.hpp>
+#include <mln/math/log2.hpp>
 #include <mln/actor/scheduler.hpp>
 #include <mln/util/projection.hpp>
 #include <mln/util/tile_cover.hpp>
@@ -163,9 +164,15 @@ void TilePyramid::update(const std::vector<Immutable<style::LayerProperties>>& l
         .tileLodPitchThreshold = parameters.tileLodPitchThreshold,
         .tileLodMode = parameters.tileLodMode,
         .roundZoom = type == SourceType::Raster || type == SourceType::Video,
+        // The walk stops at the cap below instead of covering the whole view first: an exaggerated
+        // terrain stands every tile up into the view, and the cover then ran to a quarter of a million
+        // tiles a frame to keep a few hundred.
+        .tileLimit = parameters.coverTileLimit,
+        .tileLimitOrigin = parameters.coverTileLimitOrigin,
         .elevationProvider = parameters.elevationProvider,
         .tileLodOrigin = parameters.tileLodOrigin,
-        .minZoomReach = parameters.coverMinZoomReach};
+        .minZoomReach = parameters.coverMinZoomReach,
+        .requestedCenterZoom = zoom + util::log2(util::tileSize_D / tileSize)};
 
     if (std::cmp_greater_equal(overscaledZoom, zoomRange.min)) {
         int32_t idealZoom = std::min<int32_t>(zoomRange.max, overscaledZoom);
@@ -187,11 +194,21 @@ void TilePyramid::update(const std::vector<Immutable<style::LayerProperties>>& l
             }
 
             if (panZoom < idealZoom) {
-                panTiles = util::tileCover(tileCoverParameters, panZoom, zoomRange);
+                // The prefetch cover is that many zooms coarser than the zoom the view asks for (before
+                // a raster source's max zoom clamp), so it asks for that many fewer.
+                util::TileCoverParameters panCoverParameters = tileCoverParameters;
+                panCoverParameters.requestedCenterZoom = *tileCoverParameters.requestedCenterZoom -
+                                                         (overscaledZoom - panZoom);
+                panTiles = util::tileCover(panCoverParameters, panZoom, zoomRange);
             }
         }
 
-        idealTiles = util::tileCover(tileCoverParameters, idealZoom, zoomRange, tileZoom);
+        // The terrain's DEM source takes the mesh's tiles instead (below), so its own cover would be
+        // walked for nothing
+        const bool demOfMesh = parameters.meshTiles && !parameters.meshTiles->empty();
+        if (!demOfMesh) {
+            idealTiles = util::tileCover(tileCoverParameters, idealZoom, zoomRange, tileZoom);
+        }
         if (parameters.mode == MapMode::Tile && type != SourceType::Raster && type != SourceType::RasterDEM &&
             idealTiles.size() > 1) {
             mln::Log::Warning(mln::Event::General,
@@ -204,7 +221,7 @@ void TilePyramid::update(const std::vector<Immutable<style::LayerProperties>>& l
         // source's own cover takes its zooms from a different range than the mesh's and in places
         // picked the children of a mesh tile. Keeping only the mesh tiles and their ancestors then
         // left that mesh tile with no DEM: drawn flat at sea level, under its neighbors' skirts.
-        if (parameters.meshTiles && !parameters.meshTiles->empty()) {
+        if (demOfMesh) {
             idealTiles = demTilesOfMesh(*parameters.meshTiles, zoomRange, tileZoom, parameters.tileLodOrigin);
             // The coarser tiles asked for first while panning: the DEM tiles' ancestors
             std::unordered_set<UnwrappedTileID> drawnFrom;
@@ -350,7 +367,13 @@ void TilePyramid::update(const std::vector<Immutable<style::LayerProperties>>& l
 
     auto previouslyRenderedTiles = std::move(renderedTiles);
 
+    // One function renders for both passes below, so that updateRenderables is compiled once. The
+    // pan pass only retains its tiles.
+    bool renderPass = false;
     auto renderTileFn = [&](const UnwrappedTileID& tileID, Tile& tile) {
+        if (!renderPass) {
+            return;
+        }
         addRenderTile(tileID, tile);
         previouslyRenderedTiles.erase(tileID); // Still rendering this tile, no need for special fading logic.
         tile.markRenderedIdeal();
@@ -359,17 +382,17 @@ void TilePyramid::update(const std::vector<Immutable<style::LayerProperties>>& l
     renderedTiles.clear();
 
     if (!panTiles.empty()) {
-        algorithm::updateRenderables(
-            getTileFn,
-            createTileFn,
-            retainTileFn,
-            [](const UnwrappedTileID&, Tile&) {},
-            panTiles,
-            emptyPrefetchedTiles,
-            zoomRange,
-            maxParentTileOverscaleFactor);
+        algorithm::updateRenderables(getTileFn,
+                                     createTileFn,
+                                     retainTileFn,
+                                     renderTileFn,
+                                     panTiles,
+                                     emptyPrefetchedTiles,
+                                     zoomRange,
+                                     maxParentTileOverscaleFactor);
     }
 
+    renderPass = true;
     algorithm::updateRenderables(getTileFn,
                                  createTileFn,
                                  retainTileFn,
