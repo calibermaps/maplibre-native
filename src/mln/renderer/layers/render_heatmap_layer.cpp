@@ -25,7 +25,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <limits>
 #include <unordered_set>
 
 namespace mln {
@@ -250,24 +249,20 @@ void RenderHeatmapLayer::update(gfx::ShaderRegistry& shaders,
     // Here any ancestor counts, not only the direct parent. Only a parent with data for this layer
     // counts: one without draws nothing in their place.
     std::unordered_set<OverscaledTileID> drawnTiles;
-    int lowestDrawnZ = std::numeric_limits<int>::max();
     for (const RenderTile& tile : *renderTiles) {
         if (getRenderDataForPass(tile, renderPass)) {
             drawnTiles.insert(tile.getOverscaledTileID());
-            lowestDrawnZ = std::min(lowestDrawnZ, static_cast<int>(tile.getOverscaledTileID().overscaledZ));
         }
     }
-    // For each render tile, in order, whether a tile above it is drawn in its place.
-    std::vector<bool> parentDrawn;
-    parentDrawn.reserve(renderTiles->size());
-    for (const RenderTile& tile : *renderTiles) {
-        const auto& tileID = tile.getOverscaledTileID();
-        bool found = false;
-        for (int z = tileID.overscaledZ - 1; z >= lowestDrawnZ && !found; --z) {
-            found = drawnTiles.contains(tileID.scaledTo(static_cast<uint8_t>(z)));
+    // Whether a tile above the tile is drawn in its place.
+    const auto parentDrawn = [&](const OverscaledTileID& tileID) {
+        for (int z = tileID.overscaledZ - 1; z >= 0; --z) {
+            if (drawnTiles.contains(tileID.scaledTo(static_cast<uint8_t>(z)))) {
+                return true;
+            }
         }
-        parentDrawn.push_back(found);
-    }
+        return false;
+    };
 
     stats.drawablesRemoved += tileLayerGroup->removeDrawablesIf(
         [&](gfx::Drawable& drawable) { return drawable.getTileID() && !hasRenderTile(*drawable.getTileID()); });
@@ -370,9 +365,9 @@ void RenderHeatmapLayer::update(gfx::ShaderRegistry& shaders,
         }
     }
 
-    for (std::size_t t = 0; t < renderTiles->size(); ++t) {
-        const auto& tileID = (*renderTiles)[t].get().getOverscaledTileID();
-        const bool enabled = !parentDrawn[t];
+    for (const RenderTile& tile : *renderTiles) {
+        const auto& tileID = tile.getOverscaledTileID();
+        const bool enabled = !parentDrawn(tileID);
         tileLayerGroup->visitDrawables(
             renderPass, tileID, [&](gfx::Drawable& drawable) { drawable.setEnabled(enabled); });
     }
