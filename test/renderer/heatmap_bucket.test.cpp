@@ -3,6 +3,7 @@
 
 #include <mln/renderer/bucket_parameters.hpp>
 #include <mln/renderer/buckets/heatmap_bucket.hpp>
+#include <mln/util/subdivision.hpp>
 #include <mln/renderer/layers/render_heatmap_layer.hpp>
 #include <mln/renderer/property_evaluation_parameters.hpp>
 #include <mln/style/expression/dsl.hpp>
@@ -12,6 +13,7 @@
 #include <mln/util/constants.hpp>
 
 #include <array>
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
@@ -50,7 +52,8 @@ void addFeature(HeatmapBucket& bucket,
                 FeatureType type,
                 const GeometryCollection& geometry,
                 const PropertyMap& properties = {},
-                const CanonicalTileID& canonical = CanonicalTileID(1, 0, 0)) {
+                // A tile away from the poles, whose polygons the globe would extend to them.
+                const CanonicalTileID& canonical = CanonicalTileID(2, 1, 1)) {
     bucket.addFeature(
         StubGeometryTileFeature{{}, type, geometry.clone(), properties}, geometry, {}, PatternLayerMap(), 0, canonical);
 }
@@ -173,6 +176,24 @@ TEST(HeatmapBucket, PolygonsWithNoAreaInTheTileAddNothing) {
 
     EXPECT_TRUE(fillVertices(*bucket).empty());
     EXPECT_TRUE(bucket->fillSegments.empty());
+}
+
+TEST(HeatmapBucket, PolygonsAlongTheNorthEdgeOfTheWorldReachThePole) {
+    auto bucket = makeBucket("polygon");
+    addFeature(*bucket,
+               FeatureType::Polygon,
+               {{{100, 0}, {200, 0}, {200, 100}, {100, 100}, {100, 0}}},
+               {},
+               CanonicalTileID(1, 0, 0));
+    const auto vertices = fillVertices(*bucket);
+    EXPECT_TRUE(std::any_of(vertices.begin(), vertices.end(), [](const auto& v) { return v.y == util::NORTH_POLE_Y; }));
+
+    // Away from the pole, the same polygon is as it is.
+    auto away = makeBucket("polygon");
+    addFeature(*away, FeatureType::Polygon, {{{100, 0}, {200, 0}, {200, 100}, {100, 100}, {100, 0}}});
+    const auto awayVertices = fillVertices(*away);
+    EXPECT_TRUE(
+        std::none_of(awayVertices.begin(), awayVertices.end(), [](const auto& v) { return v.y < 0; }));
 }
 
 TEST(HeatmapBucket, PolygonHolesAreKept) {
@@ -360,5 +381,6 @@ TEST(HeatmapBucket, PolygonsOverOneSegmentAreSplit) {
                        2.0;
         }
     }
-    EXPECT_NEAR(area, covered, 1.0);
+    // The triangles are split at the edges of the cells, where their corners are rounded to whole tile units.
+    EXPECT_NEAR(area, covered, area * 1e-5);
 }

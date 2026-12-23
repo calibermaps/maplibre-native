@@ -408,6 +408,10 @@ void main() {
     gl_Position = projectTile(in_position, in_position, projectionVector.projection_ubo[constant.ubo_index]);
 #else
     gl_Position = drawable.matrix * vec4(in_position, 0, 1);
+    // Pole vertices, which the globe places at the poles, are dropped on a flat map, as GL JS drops them.
+    if (in_position.y < -32767.5 || in_position.y > 32766.5) {
+        gl_Position.z = -10000000.0;
+    }
 #endif
     // Shrinks the screen to the middle of the texture, which leaves the margin around it to what
     // lies just past the screen's edges.

@@ -357,6 +357,10 @@ FragmentStage vertex vertexMain(thread const VertexStage vertx [[stage_in]],
     float4 position = projectTile(float2(vertx.pos), float2(vertx.pos), projectionVector[uboIndex]);
 #else
     float4 position = drawable.matrix * float4(float2(vertx.pos), 0, 1);
+    // Pole vertices, which the globe places at the poles, are dropped on a flat map, as GL JS drops them.
+    if (vertx.pos.y < -32767.5 || vertx.pos.y > 32766.5) {
+        position.z = -10000000.0;
+    }
 #endif
     position.xy *= fill.screen_share;
     return {

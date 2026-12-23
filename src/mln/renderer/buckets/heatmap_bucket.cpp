@@ -5,6 +5,7 @@
 #include <mln/renderer/layers/render_heatmap_layer.hpp>
 #include <mln/util/constants.hpp>
 #include <mln/util/math.hpp>
+#include <mln/util/subdivision.hpp>
 
 #ifdef _MSC_VER
 #pragma warning(push)
@@ -64,6 +65,7 @@ float radiusLevel(const float radius) {
 HeatmapBucket::HeatmapBucket(const BucketParameters& parameters,
                              const std::vector<Immutable<style::LayerProperties>>& layers)
     : mode(parameters.mode),
+      subdivisionGranularity(parameters.subdivisionGranularity),
       geometryMode(layersGeometryMode(layers)),
       zoom(parameters.tileID.overscaledZ) {
     for (const auto& layer : layers) {
@@ -207,7 +209,7 @@ void HeatmapBucket::addFeature(const GeometryTileFeature& feature,
     const auto type = feature.getType();
     if (fillsPolygons() && type == FeatureType::Polygon) {
         const auto before = fillVertices.elements();
-        addPolygons(geometry);
+        addPolygons(geometry, canonical);
         // A polygon with no part in the tile adds no vertices, and its radius no blur.
         if (fillVertices.elements() != before) {
             for (auto& pair : fillPaintPropertyBinders) {
@@ -292,6 +294,13 @@ void HeatmapBucket::addPoints(const GeometryCollection& geometry) {
     }
 }
 
+namespace {
+
+// The fewest cells to each side of a tile that lines and polygons are split into, as in GL JS.
+constexpr uint32_t MinShapeGranularity = 16;
+
+} // namespace
+
 // Adds one quad per segment of each line, clipped to the tile. Joins need no geometry of their own:
 // the kernel integrated along a line is the sum of its integrals along the segments. A segment
 // along the tile's right or bottom edge is left out by the clipping: the tile beside it holds the
@@ -300,7 +309,16 @@ void HeatmapBucket::addPoints(const GeometryCollection& geometry) {
 void HeatmapBucket::addLines(const GeometryCollection& geometry, const CanonicalTileID& canonical) {
     const bool bottomRow = canonical.y == (1u << canonical.z) - 1;
     const auto bottom = static_cast<int16_t>(bottomRow ? util::EXTENT + 1 : util::EXTENT);
-    for (const auto& line : util::clipLines(geometry, 0, 0, util::EXTENT, bottom)) {
+    // Split where the line crosses the edges of the cells the tile is divided into, so that it follows the globe,
+    // as in GL JS, which divides it into at least MinShapeGranularity cells to each side.
+    const auto granularity = std::max(subdivisionGranularity.line.getGranularityForZoomLevel(canonical.z),
+                                      MinShapeGranularity);
+    GeometryCollection subdivided;
+    subdivided.reserve(geometry.size());
+    for (const auto& line : geometry) {
+        subdivided.push_back(util::subdivideVertexLine(line, granularity));
+    }
+    for (const auto& line : util::clipLines(subdivided, 0, 0, util::EXTENT, bottom)) {
         for (std::size_t i = 1; i < line.size(); ++i) {
             addLineSegment(line[i - 1], line[i]);
         }
@@ -354,7 +372,9 @@ float HeatmapBucket::getQueryRadius(const RenderLayer& layer) const {
 
 // Triangulates the part of each polygon inside the tile. Its coverage is drawn from these triangles
 // and then blurred by the kernel.
-void HeatmapBucket::addPolygons(const GeometryCollection& geometry) {
+void HeatmapBucket::addPolygons(const GeometryCollection& geometry, const CanonicalTileID& canonical) {
+    const auto granularity = std::max(subdivisionGranularity.fill.getGranularityForZoomLevel(canonical.z),
+                                      MinShapeGranularity);
     for (auto& polygon : classifyRings(geometry)) {
         // Optimize polygons with many interior rings for earcut tessellation.
         limitHoles(polygon, 500);
@@ -373,17 +393,44 @@ void HeatmapBucket::addPolygons(const GeometryCollection& geometry) {
             continue;
         }
 
+        // Triangulated and split at the edges of the cells, so that it follows the globe, as in GL JS. A ring
+        // that clipping has left with no area, such as one along the edge of a tile, has no triangles, and adds
+        // nothing.
+        // A polygon within one cell, and away from the poles, is triangulated as it is.
+        int16_t minX = util::EXTENT, minY = util::EXTENT, maxX = 0, maxY = 0;
+        for (const auto& ring : clipped) {
+            for (const auto& point : ring) {
+                minX = std::min(minX, point.x);
+                minY = std::min(minY, point.y);
+                maxX = std::max(maxX, point.x);
+                maxY = std::max(maxY, point.y);
+            }
+        }
+        const int32_t cellSize = util::EXTENT / static_cast<int32_t>(granularity);
+        const bool atPole = (canonical.y == 0 && minY == 0) ||
+                            (canonical.y == (1u << canonical.z) - 1 && maxY == util::EXTENT);
+        const bool oneCell = minX / cellSize == (maxX - 1) / cellSize && minY / cellSize == (maxY - 1) / cellSize;
+        std::vector<uint32_t> indices;
+        if (oneCell && !atPole) {
+            indices = mapbox::earcut(clipped);
+        } else {
+            auto result = util::subdividePolygon(clipped, canonical, granularity, /*generateOutlineLines=*/false);
+            indices = std::move(result.triangleIndices);
+            GeometryCoordinates corners;
+            corners.reserve(result.vertices.size() / 2);
+            for (std::size_t i = 0; i + 1 < result.vertices.size(); i += 2) {
+                corners.emplace_back(result.vertices[i], result.vertices[i + 1]);
+            }
+            clipped = GeometryCollection{std::move(corners)};
+        }
+        if (indices.empty()) {
+            continue;
+        }
         std::size_t totalVertices = 0;
         for (const auto& ring : clipped) {
             totalVertices += ring.size();
         }
         constexpr std::size_t maxVertices = std::numeric_limits<uint16_t>::max();
-        const std::vector<uint32_t> indices = mapbox::earcut(clipped);
-        // A ring that clipping has left with no area, such as one along the edge of a tile, has no
-        // triangles, and adds nothing.
-        if (indices.empty()) {
-            continue;
-        }
 
         if (totalVertices > maxVertices) {
             addLargePolygon(clipped, indices);

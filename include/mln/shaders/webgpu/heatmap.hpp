@@ -375,6 +375,10 @@ fn main(in: VertexInput) -> VertexOutput {
     out.position = projectTileWithPoles(pos, pos, projectionVector[globalIndex.value]);
 #else
     out.position = drawable.matrix * vec4<f32>(pos, 0.0, 1.0);
+    // Pole vertices, which the globe places at the poles, are dropped on a flat map, as GL JS drops them.
+    if (pos.y < -32767.5 || pos.y > 32766.5) {
+        out.position.z = -10000000.0;
+    }
 #endif
     // Shrinks the screen to the middle of the texture, which leaves the margin around it to what
     // lies just past the screen's edges.
