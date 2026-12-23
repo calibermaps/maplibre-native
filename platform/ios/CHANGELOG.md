@@ -8,6 +8,12 @@ MapLibre welcomes participation and contributions from everyone. Please read [`M
 
 - Add `MLNPluginTypeStyleLayer` for layers of a type that a plugin registers through the C plugin API, such as `gltf`. `MLNStyle` returns one for such a layer from the style JSON, and `-initWithIdentifier:type:source:error:` creates one to add at runtime. Set its properties by their style-spec names with `-setValue:forStyleProperty:error:`. Errors are reported with the new `MLNErrorCodeInvalidStyleLayer` ([#5287](https://github.com/maplibre/maplibre-native/pull/5287)).
 
+### Bug fixes
+
+- Heatmap layers now apply feature state to `heatmapWeight` and `heatmapRadius`.
+- Heatmap layers no longer count part of the map twice while its tiles load.
+- Heatmap layers answer feature queries, as in MapLibre GL JS: a point within the radius of a vertex.
+
 ## 7.1.0
 
 ### Features

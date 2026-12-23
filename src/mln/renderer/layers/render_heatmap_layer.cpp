@@ -23,6 +23,10 @@
 #include <mln/gfx/shader_group.hpp>
 #include <mln/gfx/shader_registry.hpp>
 
+#include <algorithm>
+#include <cmath>
+#include <unordered_set>
+
 namespace mln {
 
 using namespace style;
@@ -107,17 +111,24 @@ void RenderHeatmapLayer::updateColorRamp() {
     }
 }
 
+// As in GL JS: a feature within the radius of a vertex.
 bool RenderHeatmapLayer::queryIntersectsFeature(const GeometryCoordinates& queryGeometry,
                                                 const GeometryTileFeature& feature,
                                                 const float zoom,
                                                 const TransformState&,
                                                 const float pixelsToTileUnits,
                                                 const mat4&,
-                                                const FeatureState&) const {
-    (void)queryGeometry;
-    (void)feature;
-    (void)zoom;
-    (void)pixelsToTileUnits;
+                                                const FeatureState& featureState) const {
+    const auto& evaluated = static_cast<const HeatmapLayerProperties&>(*evaluatedProperties).evaluated;
+    const float radius = std::abs(evaluated.evaluate<style::HeatmapRadius>(zoom, feature, featureState)) *
+                         pixelsToTileUnits;
+    for (const auto& ring : feature.getGeometries()) {
+        for (const auto& point : ring) {
+            if (util::polygonIntersectsBufferedPoint(queryGeometry, point, radius)) {
+                return true;
+            }
+        }
+    }
     return false;
 }
 
@@ -138,6 +149,11 @@ void activateRenderTarget(const RenderTargetPtr& renderTarget_, bool activate, U
 void RenderHeatmapLayer::markLayerRenderable(bool willRender, UniqueChangeRequestVec& changes) {
     RenderLayer::markLayerRenderable(willRender, changes);
     activateRenderTarget(renderTarget, willRender, changes);
+}
+
+void RenderHeatmapLayer::layerRemoved(UniqueChangeRequestVec& changes) {
+    RenderLayer::layerRemoved(changes);
+    activateRenderTarget(renderTarget, false, changes);
 }
 
 std::size_t RenderHeatmapLayer::removeTile(RenderPass renderPass, const OverscaledTileID& tileID) {
@@ -226,6 +242,27 @@ void RenderHeatmapLayer::update(gfx::ShaderRegistry& shaders,
     if (!(mln::underlying_type(renderPass) & evaluatedProperties->renderPasses)) {
         return;
     }
+
+    // While a tile loads, the tile above it is drawn in its place, along with that tile's children
+    // that have loaded. Heatmaps add up without a stencil, so as in GL JS, a tile whose parent is
+    // drawn is left out until all the parent's children have loaded; otherwise both would count.
+    // Here any ancestor counts, not only the direct parent. Only a parent with data for this layer
+    // counts: one without draws nothing in their place.
+    std::unordered_set<OverscaledTileID> drawnTiles;
+    for (const RenderTile& tile : *renderTiles) {
+        if (getRenderDataForPass(tile, renderPass)) {
+            drawnTiles.insert(tile.getOverscaledTileID());
+        }
+    }
+    // Whether a tile above the tile is drawn in its place.
+    const auto parentDrawn = [&](const OverscaledTileID& tileID) {
+        for (int z = tileID.overscaledZ - 1; z >= 0; --z) {
+            if (drawnTiles.contains(tileID.scaledTo(static_cast<uint8_t>(z)))) {
+                return true;
+            }
+        }
+        return false;
+    };
 
     stats.drawablesRemoved += tileLayerGroup->removeDrawablesIf(
         [&](gfx::Drawable& drawable) { return drawable.getTileID() && !hasRenderTile(*drawable.getTileID()); });
@@ -326,6 +363,13 @@ void RenderHeatmapLayer::update(gfx::ShaderRegistry& shaders,
             tileLayerGroup->addDrawable(renderPass, tileID, std::move(drawable));
             ++stats.drawablesAdded;
         }
+    }
+
+    for (const RenderTile& tile : *renderTiles) {
+        const auto& tileID = tile.getOverscaledTileID();
+        const bool enabled = !parentDrawn(tileID);
+        tileLayerGroup->visitDrawables(
+            renderPass, tileID, [&](gfx::Drawable& drawable) { drawable.setEnabled(enabled); });
     }
 
     // Set up texture layer group

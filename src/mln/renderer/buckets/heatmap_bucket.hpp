@@ -32,6 +32,8 @@ public:
 
     void upload(gfx::UploadPass&) override;
 
+    void update(const FeatureStates&, const GeometryTileLayer&, const std::string&, const ImagePositions&) override;
+
     float getQueryRadius(const RenderLayer&) const override;
 
     /*
