@@ -44,6 +44,7 @@ public:
 
     // external values (used in hash)
     vk::RenderPass renderPass{};
+    vk::SampleCountFlagBits samples{vk::SampleCountFlagBits::e1};
     vk::Viewport viewport{};
     vk::Rect2D scissorRect{};
 

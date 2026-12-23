@@ -458,11 +458,75 @@ Framebuffer Context::createFramebuffer(const gfx::Renderbuffer<gfx::Renderbuffer
     return {.size = color.getSize(), .framebuffer = std::move(fbo)};
 }
 
-std::unique_ptr<gfx::OffscreenTexture> Context::createOffscreenTexture(const Size size,
-                                                                       const gfx::TextureChannelDataType type) {
+std::optional<MultisampledFramebuffer> Context::createMultisampledFramebuffer(const Size size,
+                                                                              const gfx::TextureChannelDataType type,
+                                                                              const uint32_t maxSamples) {
     MLN_TRACE_FUNC();
 
-    return std::make_unique<gl::OffscreenTexture>(*this, size, type);
+    const platform::GLenum format = type == gfx::TextureChannelDataType::UnsignedByte
+                                        ? GL_RGBA8
+                                        : Enum<gfx::TexturePixelType>::sizedFor(gfx::TexturePixelType::RGBA, type);
+
+    platform::GLint countOfCounts = 0;
+    MBGL_CHECK_ERROR(glGetInternalformativ(GL_RENDERBUFFER, format, GL_NUM_SAMPLE_COUNTS, 1, &countOfCounts));
+    std::vector<platform::GLint> counts(static_cast<std::size_t>(std::max(countOfCounts, 0)));
+    if (!counts.empty()) {
+        MBGL_CHECK_ERROR(glGetInternalformativ(GL_RENDERBUFFER, format, GL_SAMPLES, countOfCounts, counts.data()));
+    }
+    platform::GLint samples = 0;
+    for (const auto count : counts) {
+        if (count <= static_cast<platform::GLint>(maxSamples)) {
+            samples = std::max(samples, count);
+        }
+    }
+    if (samples < 2) {
+        return std::nullopt;
+    }
+
+    RenderbufferID id = 0;
+    MBGL_CHECK_ERROR(glGenRenderbuffers(1, &id));
+    // NOLINTNEXTLINE(performance-move-const-arg)
+    UniqueRenderbuffer renderbuffer{std::move(id), {this}};
+    bindRenderbuffer = renderbuffer;
+    MBGL_CHECK_ERROR(glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples, format, size.width, size.height));
+    bindRenderbuffer = 0;
+
+    auto fbo = createFramebuffer();
+    bindFramebuffer = fbo;
+    MBGL_CHECK_ERROR(glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, renderbuffer));
+    checkFramebuffer();
+    return MultisampledFramebuffer{
+        .size = size, .framebuffer = std::move(fbo), .renderbuffer = std::move(renderbuffer)};
+}
+
+void Context::resolveFramebuffer(const MultisampledFramebuffer& source, const Framebuffer& target) {
+    MLN_TRACE_FUNC();
+
+    assert(source.size == target.size);
+    // A blit is clipped to the scissor box, so take it away.
+    scissorTest = {.x = 0, .y = 0, .width = 0, .height = 0};
+    bindFramebuffer = target.framebuffer;
+    MBGL_CHECK_ERROR(glBindFramebuffer(GL_READ_FRAMEBUFFER, source.framebuffer));
+    MBGL_CHECK_ERROR(glBlitFramebuffer(0,
+                                       0,
+                                       source.size.width,
+                                       source.size.height,
+                                       0,
+                                       0,
+                                       target.size.width,
+                                       target.size.height,
+                                       GL_COLOR_BUFFER_BIT,
+                                       GL_NEAREST));
+    // Read from the target again, as `bindFramebuffer` expects.
+    MBGL_CHECK_ERROR(glBindFramebuffer(GL_READ_FRAMEBUFFER, target.framebuffer));
+}
+
+std::unique_ptr<gfx::OffscreenTexture> Context::createOffscreenTexture(const Size size,
+                                                                       const gfx::TextureChannelDataType type,
+                                                                       const uint32_t samples) {
+    MLN_TRACE_FUNC();
+
+    return std::make_unique<gl::OffscreenTexture>(*this, size, type, samples);
 }
 
 std::unique_ptr<gfx::DrawScopeResource> Context::createDrawScopeResource() {
@@ -617,10 +681,12 @@ gfx::DynamicTexturePtr Context::createDynamicTexture(Size size, gfx::TexturePixe
     return std::make_shared<DynamicTexture>(*this, size, pixelType);
 }
 
-RenderTargetPtr Context::createRenderTarget(const Size size, const gfx::TextureChannelDataType type) {
+RenderTargetPtr Context::createRenderTarget(const Size size,
+                                            const gfx::TextureChannelDataType type,
+                                            const uint32_t samples) {
     MLN_TRACE_FUNC();
 
-    return std::make_shared<RenderTarget>(*this, size, type);
+    return std::make_shared<RenderTarget>(*this, size, type, samples);
 }
 
 Framebuffer Context::createFramebuffer(const gfx::Texture2D& color) {

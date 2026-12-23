@@ -10,9 +10,12 @@
 
 namespace mln {
 
-RenderTarget::RenderTarget(gfx::Context& context_, const Size size, const gfx::TextureChannelDataType type)
+RenderTarget::RenderTarget(gfx::Context& context_,
+                           const Size size,
+                           const gfx::TextureChannelDataType type,
+                           const uint32_t samples)
     : context(context_) {
-    offscreenTexture = context.createOffscreenTexture(size, type);
+    offscreenTexture = context.createOffscreenTexture(size, type, samples);
 }
 
 RenderTarget::~RenderTarget() = default;

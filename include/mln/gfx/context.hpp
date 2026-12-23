@@ -79,7 +79,11 @@ public:
     /// Called when the app receives a memory warning and before it goes to the background.
     virtual void reduceMemoryUsage() = 0;
 
-    virtual std::unique_ptr<OffscreenTexture> createOffscreenTexture(Size, TextureChannelDataType) = 0;
+    /// Create an offscreen texture. With `samples` above 1 it is drawn with up to that many samples to each
+    /// pixel, as many as the device can, and each pixel of its texture is the mean of them once it is presented.
+    virtual std::unique_ptr<OffscreenTexture> createOffscreenTexture(Size,
+                                                                     TextureChannelDataType,
+                                                                     uint32_t samples = 1) = 0;
 
     template <RenderbufferPixelType pixelType>
     Renderbuffer<pixelType> createRenderbuffer(const Size size) {
@@ -147,8 +151,10 @@ public:
     /// Create a dynamic texture
     virtual DynamicTexturePtr createDynamicTexture(Size size, TexturePixelType pixelType) = 0;
 
-    /// Create a render target
-    virtual RenderTargetPtr createRenderTarget(const Size size, const TextureChannelDataType type) = 0;
+    /// Create a render target, drawn with up to `samples` samples to each pixel as `createOffscreenTexture` does
+    virtual RenderTargetPtr createRenderTarget(const Size size,
+                                               const TextureChannelDataType type,
+                                               uint32_t samples = 1) = 0;
 
     /// Resets the context state to defaults
     virtual void resetState(gfx::DepthMode depthMode, gfx::ColorMode colorMode) = 0;
