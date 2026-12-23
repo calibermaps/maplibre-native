@@ -40,6 +40,13 @@ public:
 
     virtual std::optional<wgpu::TextureFormat> getColorTextureFormat() const { return std::nullopt; }
 
+    /// The view that the color attachment is resolved into at the end of the render pass, when it is drawn with
+    /// several samples to each pixel, or `nullptr`.
+    virtual WGPUTextureView getResolveTextureView() { return nullptr; }
+
+    /// The samples to each pixel of the color and depth/stencil attachments
+    virtual uint32_t getSampleCount() const { return 1; }
+
     /**
      * Obtain a depth/stencil texture view for the render pass if the resource
      * manages one. Returning `nullptr` indicates that the backend-provided

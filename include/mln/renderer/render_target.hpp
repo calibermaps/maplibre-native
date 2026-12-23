@@ -28,7 +28,9 @@ using LayerGroupBasePtr = std::shared_ptr<LayerGroupBase>;
 /// Render target class
 class RenderTarget {
 public:
-    RenderTarget(gfx::Context& context, const Size size, const gfx::TextureChannelDataType type);
+    /// With `samples` above 1, the layer groups are drawn with up to that many samples to each pixel, and each
+    /// pixel of the texture is the mean of them.
+    RenderTarget(gfx::Context& context, const Size size, const gfx::TextureChannelDataType type, uint32_t samples = 1);
     ~RenderTarget();
 
     /// Get the render target texture

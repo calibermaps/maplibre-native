@@ -64,6 +64,15 @@ public:
                                   const gfx::Renderbuffer<gfx::RenderbufferPixelType::DepthStencil>&);
     Framebuffer createFramebuffer(const gfx::Renderbuffer<gfx::RenderbufferPixelType::RGBA>&);
 
+    /// Makes an RGBA framebuffer of `type` drawn into with as many samples to each pixel as the device can, up to
+    /// `maxSamples`, or nothing where that is fewer than 2.
+    std::optional<MultisampledFramebuffer> createMultisampledFramebuffer(Size size,
+                                                                         gfx::TextureChannelDataType type,
+                                                                         uint32_t maxSamples);
+
+    /// Fills each pixel of `target` with the mean of the samples of that pixel in `source`.
+    void resolveFramebuffer(const MultisampledFramebuffer& source, const Framebuffer& target);
+
     template <typename Image,
               gfx::TexturePixelType format = Image::channels == 4 ? gfx::TexturePixelType::RGBA
                                                                   : gfx::TexturePixelType::Alpha>
@@ -131,7 +140,9 @@ public:
 
     gfx::DynamicTexturePtr createDynamicTexture(Size size, gfx::TexturePixelType pixelType) override;
 
-    RenderTargetPtr createRenderTarget(const Size size, const gfx::TextureChannelDataType type) override;
+    RenderTargetPtr createRenderTarget(const Size size,
+                                       const gfx::TextureChannelDataType type,
+                                       uint32_t samples) override;
 
     Framebuffer createFramebuffer(const gfx::Texture2D& color);
 
@@ -211,7 +222,9 @@ private:
     State<value::CullFaceWinding> cullFaceWinding;
 
 public:
-    std::unique_ptr<gfx::OffscreenTexture> createOffscreenTexture(Size, gfx::TextureChannelDataType) override;
+    std::unique_ptr<gfx::OffscreenTexture> createOffscreenTexture(Size,
+                                                                  gfx::TextureChannelDataType,
+                                                                  uint32_t samples) override;
 
 private:
     std::unique_ptr<gfx::RenderbufferResource> createRenderbufferResource(gfx::RenderbufferPixelType,
