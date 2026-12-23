@@ -361,6 +361,7 @@ enum {
     idHeatmapColorRampTexture,
     idHeatmapDEMTexture,
     idHeatmapDepthTexture,
+    idHeatmapScaleTexture,
     heatmapTextureCount
 };
 

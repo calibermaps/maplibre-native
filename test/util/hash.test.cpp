@@ -144,6 +144,7 @@ TEST(OrderIndependentHash, Shaders) {
                       BuiltIn::HeatmapFillShader,
                       BuiltIn::HeatmapTextureShader,
                       BuiltIn::HeatmapBlurShader,
+                      BuiltIn::HeatmapScaleShader,
                       BuiltIn::HillshadePrepareShader,
                       BuiltIn::HillshadeShader,
                       BuiltIn::LineShader,

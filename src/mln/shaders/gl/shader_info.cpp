@@ -319,6 +319,20 @@ const std::vector<AttributeInfo> HeatmapBlurShaderInfo::attributes = {
 };
 const std::vector<TextureInfo> HeatmapBlurShaderInfo::textures = {
     TextureInfo{"u_image", idHeatmapImageTexture},
+    TextureInfo{"u_scale", idHeatmapScaleTexture},
+};
+
+// Heatmap Scale
+using HeatmapScaleShaderInfo = ShaderInfo<BuiltIn::HeatmapScaleShader, gfx::Backend::Type::OpenGL>;
+
+const std::vector<UniformBlockInfo> HeatmapScaleShaderInfo::uniformBlocks = {
+    UniformBlockInfo{"HeatmapDrawableUBO", idHeatmapDrawableUBO},
+};
+const std::vector<AttributeInfo> HeatmapScaleShaderInfo::attributes = {
+    AttributeInfo{"a_pos", idHeatmapPosVertexAttribute},
+};
+const std::vector<TextureInfo> HeatmapScaleShaderInfo::textures = {
+    TextureInfo{"u_dem", idHeatmapDEMTexture},
 };
 
 // Hillshade Prepare
