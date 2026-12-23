@@ -200,6 +200,9 @@ void Context::initializeExtensions(const std::function<gl::ProcAddress(const cha
             debugging = std::make_unique<extension::Debugging>(fn);
         }
 
+        framebufferTexture2DMultisample.emplace(
+            fn({{"GL_EXT_multisampled_render_to_texture", "glFramebufferTexture2DMultisampleEXT"}}));
+
 // Currently GL timestamp queries are only used when Tracy profiling is enabled
 #ifdef MLN_TRACY_ENABLE
         extension::loadTimeStampQueryExtension(fn);
@@ -519,6 +522,34 @@ void Context::resolveFramebuffer(const MultisampledFramebuffer& source, const Fr
                                        GL_NEAREST));
     // Read from the target again, as `bindFramebuffer` expects.
     MBGL_CHECK_ERROR(glBindFramebuffer(GL_READ_FRAMEBUFFER, target.framebuffer));
+}
+
+std::optional<Framebuffer> Context::createMultisampledToTextureFramebuffer(const gfx::Texture2D& color,
+                                                                           const uint32_t maxSamples) {
+    MLN_TRACE_FUNC();
+
+    if (!framebufferTexture2DMultisample || !*framebufferTexture2DMultisample) {
+        return std::nullopt;
+    }
+    platform::GLint deviceSamples = 0;
+    MBGL_CHECK_ERROR(glGetIntegerv(GL_MAX_SAMPLES, &deviceSamples));
+    const auto samples = std::min(deviceSamples, static_cast<platform::GLint>(maxSamples));
+    if (samples < 2) {
+        return std::nullopt;
+    }
+
+    auto fbo = createFramebuffer();
+    bindFramebuffer = fbo;
+    MBGL_CHECK_ERROR((*framebufferTexture2DMultisample)(GL_FRAMEBUFFER,
+                                                        GL_COLOR_ATTACHMENT0,
+                                                        GL_TEXTURE_2D,
+                                                        static_cast<const gl::Texture2D&>(color).getTextureID(),
+                                                        0,
+                                                        samples));
+    if (MBGL_CHECK_ERROR(glCheckFramebufferStatus(GL_FRAMEBUFFER)) != GL_FRAMEBUFFER_COMPLETE) {
+        return std::nullopt;
+    }
+    return Framebuffer{.size = color.getSize(), .framebuffer = std::move(fbo)};
 }
 
 std::unique_ptr<gfx::OffscreenTexture> Context::createOffscreenTexture(const Size size,

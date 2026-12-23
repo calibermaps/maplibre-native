@@ -9,6 +9,7 @@
 #include <mln/gl/object.hpp>
 #include <mln/gl/state.hpp>
 #include <mln/gl/value.hpp>
+#include <mln/gl/extension.hpp>
 #include <mln/gl/framebuffer.hpp>
 #include <mln/gl/resource_pool.hpp>
 #include <mln/gl/vertex_array.hpp>
@@ -72,6 +73,12 @@ public:
 
     /// Fills each pixel of `target` with the mean of the samples of that pixel in `source`.
     void resolveFramebuffer(const MultisampledFramebuffer& source, const Framebuffer& target);
+
+    /// Makes a framebuffer that draws into `color` with as many samples to each pixel as the device can, up to
+    /// `maxSamples`, through EXT_multisampled_render_to_texture: tile-based GPUs keep the samples in tile memory and
+    /// write their mean to the texture, with no memory or resolve of their own. Returns nothing where the device
+    /// lacks the extension, has fewer than 2 samples, or can't draw the texture's format that way.
+    std::optional<Framebuffer> createMultisampledToTextureFramebuffer(const gfx::Texture2D& color, uint32_t maxSamples);
 
     template <typename Image,
               gfx::TexturePixelType format = Image::channels == 4 ? gfx::TexturePixelType::RGBA
@@ -176,6 +183,9 @@ private:
     bool cleanupOnDestruction = true;
 
     std::unique_ptr<extension::Debugging> debugging;
+    std::optional<ExtensionFunction<void(
+        platform::GLenum, platform::GLenum, platform::GLenum, platform::GLuint, platform::GLint, platform::GLsizei)>>
+        framebufferTexture2DMultisample;
     std::shared_ptr<gl::Fence> frameInFlightFence;
     std::unique_ptr<gl::UniformBufferAllocator> uboAllocator;
     size_t frameNum = 0;
