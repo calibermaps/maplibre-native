@@ -292,6 +292,143 @@ void HeatmapBucket::addPoints(const GeometryCollection& geometry) {
     }
 }
 
+namespace {
+
+// The cells to each side of a tile that lines and polygons are split into, as in GL JS: the shaders
+// raise each vertex to the terrain's elevation, so a shape follows the ground only as closely as its
+// vertices are spaced. On flat ground the extra vertices change nothing.
+constexpr int32_t ShapeCellSize = util::EXTENT / 16;
+
+int32_t cellOf(const double coordinate) {
+    return static_cast<int32_t>(std::floor(coordinate / ShapeCellSize));
+}
+
+GeometryCoordinate roundedPoint(const double x, const double y) {
+    return {static_cast<int16_t>(std::lround(x)), static_cast<int16_t>(std::lround(y))};
+}
+
+// The part of the convex polygon `points` on the side of an axis-aligned line where `inside` holds,
+// which crosses the line at `crossing`.
+template <typename Inside, typename Crossing>
+std::vector<std::array<double, 2>> clipConvex(const std::vector<std::array<double, 2>>& points,
+                                              const Inside& inside,
+                                              const Crossing& crossing) {
+    std::vector<std::array<double, 2>> result;
+    for (std::size_t i = 0; i < points.size(); ++i) {
+        const auto& a = points[i];
+        const auto& b = points[(i + 1) % points.size()];
+        if (inside(a)) {
+            result.push_back(a);
+        }
+        if (inside(a) != inside(b)) {
+            result.push_back(crossing(a, b));
+        }
+    }
+    return result;
+}
+
+} // namespace
+
+// Adds a vertex wherever the line crosses the edge of a cell.
+GeometryCoordinates HeatmapBucket::subdivideLine(const GeometryCoordinates& line) {
+    if (line.size() < 2) {
+        return line;
+    }
+    GeometryCoordinates result{line.front()};
+    for (std::size_t i = 1; i < line.size(); ++i) {
+        const double x0 = line[i - 1].x, y0 = line[i - 1].y, x1 = line[i].x, y1 = line[i].y;
+        std::vector<double> along;
+        for (const auto& [from, to] : {std::pair{x0, x1}, std::pair{y0, y1}}) {
+            for (int32_t cell = cellOf(std::min(from, to)) + 1; cell * ShapeCellSize < std::max(from, to); ++cell) {
+                along.push_back((cell * ShapeCellSize - from) / (to - from));
+            }
+        }
+        std::sort(along.begin(), along.end());
+        for (const double t : along) {
+            const auto point = roundedPoint(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t);
+            if (point != result.back()) {
+                result.push_back(point);
+            }
+        }
+        if (line[i] != result.back()) {
+            result.push_back(line[i]);
+        }
+    }
+    return result;
+}
+
+// Splits each triangle at the edges of the cells it crosses, into the convex part of it in each cell,
+// and triangulates each part as a fan.
+void HeatmapBucket::subdivideTriangles(const GeometryCoordinates& corners,
+                                       const std::vector<uint32_t>& indices,
+                                       GeometryCoordinates& vertices,
+                                       std::vector<uint32_t>& triangles) {
+    for (std::size_t i = 0; i + 2 < indices.size(); i += 3) {
+        std::vector<std::array<double, 2>> triangle;
+        for (std::size_t j = 0; j < 3; ++j) {
+            const auto& corner = corners[indices[i + j]];
+            triangle.push_back({static_cast<double>(corner.x), static_cast<double>(corner.y)});
+        }
+        double minX = triangle[0][0], maxX = minX, minY = triangle[0][1], maxY = minY;
+        for (const auto& [x, y] : triangle) {
+            minX = std::min(minX, x);
+            maxX = std::max(maxX, x);
+            minY = std::min(minY, y);
+            maxY = std::max(maxY, y);
+        }
+        const int32_t firstX = cellOf(minX), firstY = cellOf(minY);
+        const int32_t lastX = cellOf(std::nextafter(maxX, minX)), lastY = cellOf(std::nextafter(maxY, minY));
+        for (int32_t cellY = firstY; cellY <= lastY; ++cellY) {
+            for (int32_t cellX = firstX; cellX <= lastX; ++cellX) {
+                auto part = triangle;
+                if (firstX != lastX || firstY != lastY) {
+                    const double left = cellX * ShapeCellSize, right = left + ShapeCellSize;
+                    const double top = cellY * ShapeCellSize, bottom = top + ShapeCellSize;
+                    const auto atX = [](const double x) {
+                        return [x](const auto& a, const auto& b) -> std::array<double, 2> {
+                            return {x, a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0])};
+                        };
+                    };
+                    const auto atY = [](const double y) {
+                        return [y](const auto& a, const auto& b) -> std::array<double, 2> {
+                            return {a[0] + (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]), y};
+                        };
+                    };
+                    part = clipConvex(part, [&](const auto& p) { return p[0] >= left; }, atX(left));
+                    part = clipConvex(part, [&](const auto& p) { return p[0] <= right; }, atX(right));
+                    part = clipConvex(part, [&](const auto& p) { return p[1] >= top; }, atY(top));
+                    part = clipConvex(part, [&](const auto& p) { return p[1] <= bottom; }, atY(bottom));
+                }
+                // The part's corners, less any that repeat the one before, as a corner on the cell's edge
+                // does where clipping adds it again.
+                GeometryCoordinates points;
+                for (const auto& [x, y] : part) {
+                    const auto point = roundedPoint(x, y);
+                    if (points.empty() || (point != points.back() && point != points.front())) {
+                        points.push_back(point);
+                    }
+                }
+                const auto first = static_cast<uint32_t>(vertices.size());
+                bool added = false;
+                for (uint32_t k = 1; k + 1 < points.size(); ++k) {
+                    const auto& a = points[0];
+                    const auto& b = points[k];
+                    const auto& c = points[k + 1];
+                    // A part along a cell's edge, which the triangle only touches there, has no area.
+                    if ((b.x - a.x) * (c.y - a.y) == (c.x - a.x) * (b.y - a.y)) {
+                        continue;
+                    }
+                    triangles.insert(triangles.end(), {first, first + k, first + k + 1});
+                    added = true;
+                }
+                if (added) {
+                    vertices.insert(vertices.end(), points.begin(), points.end());
+                }
+            }
+        }
+    }
+}
+
 // Adds one quad per segment of each line, clipped to the tile. Joins need no geometry of their own:
 // the kernel integrated along a line is the sum of its integrals along the segments. A segment
 // along the tile's right or bottom edge is left out by the clipping: the tile beside it holds the
@@ -300,7 +437,12 @@ void HeatmapBucket::addPoints(const GeometryCollection& geometry) {
 void HeatmapBucket::addLines(const GeometryCollection& geometry, const CanonicalTileID& canonical) {
     const bool bottomRow = canonical.y == (1u << canonical.z) - 1;
     const auto bottom = static_cast<int16_t>(bottomRow ? util::EXTENT + 1 : util::EXTENT);
-    for (const auto& line : util::clipLines(geometry, 0, 0, util::EXTENT, bottom)) {
+    GeometryCollection subdivided;
+    subdivided.reserve(geometry.size());
+    for (const auto& line : geometry) {
+        subdivided.push_back(subdivideLine(line));
+    }
+    for (const auto& line : util::clipLines(subdivided, 0, 0, util::EXTENT, bottom)) {
         for (std::size_t i = 1; i < line.size(); ++i) {
             addLineSegment(line[i - 1], line[i]);
         }
@@ -378,11 +520,34 @@ void HeatmapBucket::addPolygons(const GeometryCollection& geometry) {
             totalVertices += ring.size();
         }
         constexpr std::size_t maxVertices = std::numeric_limits<uint16_t>::max();
-        const std::vector<uint32_t> indices = mapbox::earcut(clipped);
+        const std::vector<uint32_t> earcutIndices = mapbox::earcut(clipped);
         // A ring that clipping has left with no area, such as one along the edge of a tile, has no
         // triangles, and adds nothing.
-        if (indices.empty()) {
+        if (earcutIndices.empty()) {
             continue;
+        }
+
+        // The triangles split at the edges of the cells, so that the polygon follows the terrain. A polygon
+        // within one cell is kept as it is.
+        GeometryCoordinates corners;
+        for (const auto& ring : clipped) {
+            corners.insert(corners.end(), ring.begin(), ring.end());
+        }
+        std::vector<uint32_t> indices = earcutIndices;
+        const auto [minCorner, maxCorner] = std::minmax_element(
+            corners.begin(), corners.end(), [](const auto& a, const auto& b) { return a.x < b.x; });
+        const auto [minCornerY, maxCornerY] = std::minmax_element(
+            corners.begin(), corners.end(), [](const auto& a, const auto& b) { return a.y < b.y; });
+        if (cellOf(minCorner->x) != cellOf(std::nextafter(static_cast<double>(maxCorner->x), -1e9)) ||
+            cellOf(minCornerY->y) != cellOf(std::nextafter(static_cast<double>(maxCornerY->y), -1e9))) {
+            GeometryCoordinates subdividedCorners;
+            indices.clear();
+            subdivideTriangles(corners, earcutIndices, subdividedCorners, indices);
+            if (indices.empty()) {
+                continue;
+            }
+            clipped = GeometryCollection{std::move(subdividedCorners)};
+            totalVertices = clipped.front().size();
         }
 
         if (totalVertices > maxVertices) {
