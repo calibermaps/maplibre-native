@@ -23,6 +23,7 @@ class AnnotationManager;
 class ImageManager;
 class GlyphManager;
 class LayoutResourceManager;
+struct TileWarmingFrame;
 
 namespace gfx {
 class DynamicTextureAtlas;
@@ -95,6 +96,9 @@ public:
     RenderedFeatureProperties renderedFeatureProperties = RenderedFeatureProperties::all();
     // Shared by the tiles of a map. A tile without one makes its own.
     std::shared_ptr<LayoutResourceManager> layoutResourceManager = nullptr;
+    /// Map::setTerrainFetchAhead: where the camera is heading, for the tiles a source asks for
+    /// ahead of the view (TilePyramid::updateWarming). Null = off.
+    const TileWarmingFrame* warming = nullptr;
 };
 
 } // namespace mln

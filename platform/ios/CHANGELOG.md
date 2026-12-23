@@ -4,6 +4,7 @@ MapLibre welcomes participation and contributions from everyone. Please read [`M
 
 ## main
 
+- Add `MLNMapView.terrainFetchesTilesAhead`, off by default. With 3D terrain and a tile cache, the map predicts where the camera is heading and fetches the raster and elevation tiles that view needs into the cache a moment before they are drawn, at low priority and without holding them in memory, so a steady pan or turn over a slow link shows less blur and fewer holes. It costs a few percent more requests. Also `Map::setTerrainFetchAhead` in the core.
 - With a custom style layer (`MLNCustomStyleLayer`) or a plug-in layer drawn after fill extrusions and before symbol layers, or one that turns on culling itself, labels are no longer drawn with half of every glyph missing. The Metal render pass forgot the cull mode it had set when it handed the encoder to the layer, and the labels after it kept the back-face culling of the extrusions.
 - With 3D terrain on, an `MLNImageSource` given a new image or new corners shows the change on the terrain at once, instead of keeping its first image.
 - With 3D terrain, a map pitched at or just under the level-of-detail pitch threshold (60 degrees) no longer shows the sky through the far corners of the view. Such a view needs more mesh tiles than the load mode's cap when the mesh is no deeper than the DEM, and the farthest were dropped.

@@ -84,6 +84,33 @@ These are options of the map, not of the style:
 - Haze (color and range): fades far terrain toward a color. It is off by default.
 - Center clamp (`setCenterClampedToGround`): keeps the center on the ground. It is experimental.
 
+## Fetch tiles ahead of the camera
+
+On a slow link, a pan or a turn over terrain can outrun the tile requests: the new ground shows holes, or a blurry parent tile, until its own tiles arrive. Fetching ahead asks for the raster and elevation tiles the camera is heading for, a moment before they come into view.
+
+It is off by default. Turn it on after you make the map:
+
+| Platform | Turn on |
+| :------- | :------ |
+| C++ | `map.setTerrainFetchAhead(true)` |
+| iOS and macOS | `mapView.terrainFetchesTilesAhead = true` |
+| Android | `maplibreMap.setTerrainFetchesTilesAhead(true)` |
+
+It costs a little bandwidth, since not every tile fetched ahead is drawn. An app that wants to spare mobile data or battery can turn it on only on an unmetered network, or leave it off.
+
+How it works:
+
+- The map predicts where the camera will be a short time from now (by default 1.5 times a recent request's round trip plus 0.3 seconds, from 0.6 to 2.5 seconds) from the speed of its center, zoom, bearing and pitch over the last few frames. A camera that is still, or has just jumped, predicts nothing.
+- It asks for the tiles of that view that are not in the current view or loaded yet, nearest to the camera first, at low priority.
+- A tile fetched ahead is not decoded or kept in memory. Its response goes to the file source's cache, and the view's own tile reads it from there when it comes into view.
+- It leaves room for the view. A request ahead is made only while, by the map's last count of its own waiting tiles (of every source) and requests ahead, at least four of the 20 request slots are free. A request already sent keeps its slot until it is answered or canceled.
+- It asks for nothing outside a source's `bounds`.
+- A request ahead is canceled when the camera turns away from it or jumps. A view tile that waits for a request ahead for more than two seconds asks for itself.
+
+It has no effect when terrain is off, when the map is not continuous, or when the file source has no cache. Vector sources are left alone.
+
+Do not turn it on with the ambient cache size set to 0: tiles fetched ahead would be downloaded again for the view.
+
 ## Try it
 
 The Android test app has five "3D Terrain" activities in its Style section. They use [Mapterhorn](https://mapterhorn.com/data-access/) elevation tiles, which cover the world. The demo tiles at `demotiles.maplibre.org` cover a small area around Innsbruck only.

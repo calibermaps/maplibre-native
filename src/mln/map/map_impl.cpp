@@ -201,6 +201,7 @@ void Map::Impl::onUpdate() {
                                .tileLodZoomShift = tileLodZoomShift,
                                .tileLodMode = tileLodMode,
                                .terrainLoadMode = terrainLoadMode,
+                               .terrainFetchAhead = terrainFetchAhead,
                                .terrainSkirtLength = terrainSkirtLength,
                                .terrainHazeColor = terrainHazeColor,
                                .terrainHazeRange = terrainHazeRange,
