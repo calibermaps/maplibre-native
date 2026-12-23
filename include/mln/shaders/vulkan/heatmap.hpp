@@ -205,6 +205,10 @@ layout(std140, set = LAYER_SET_INDEX, binding = idHeatmapDrawableUBO) readonly b
     HeatmapDrawableUBO drawable_ubo[];
 } drawableVector;
 
+layout(std140, set = LAYER_SET_INDEX, binding = idProjectionUBO) readonly buffer ProjectionUBOVector {
+    ProjectionUBO projection_ubo[];
+} projectionVector;
+
 layout(set = LAYER_SET_INDEX, binding = idHeatmapEvaluatedPropsUBO) uniform HeatmapEvaluatedPropsUBO {
     float weight;
     float radius;
@@ -239,7 +243,8 @@ void main() {
 
     // The kernel is a Gaussian with sigma = radius / 3, in tile units, as for a point, which takes a
     // negative radius as its size too.
-    const float sigma = abs(radius) / 3.0 * drawable.extrude_scale;
+    // On the globe a tile unit spans less ground towards the poles, so sigma follows the segment's latitude, as in GL JS.
+    const float sigma = abs(radius) / 3.0 * drawable.extrude_scale * projectLineThickness((start.y + end.y) * 0.5, projectionVector.projection_ubo[constant.ubo_index]);
     const float reach = sqrt(max(-2.0 * log(ZERO / max(weight * props.intensity, ZERO)), 0.0));
     const float len = length(end - start);
     const vec2 dir = (end - start) / len;
@@ -249,7 +254,12 @@ void main() {
     const float across = corner.y * reach * sigma;
     const vec2 pos = start + dir * along + normal * across;
 
+#ifdef PROJECTION_GLOBE
+    // On the globe the quad is projected onto the sphere, as in GL JS.
+    gl_Position = projectTileWithElevation(pos, 0.0, projectionVector.projection_ubo[constant.ubo_index]);
+#else
     gl_Position = drawable.matrix * vec4(pos, 0, 1);
+#endif
     gl_Position.y *= -1.0;
 
     frag_weight = weight;
@@ -343,6 +353,10 @@ layout(std140, set = LAYER_SET_INDEX, binding = idHeatmapDrawableUBO) readonly b
     HeatmapDrawableUBO drawable_ubo[];
 } drawableVector;
 
+layout(std140, set = LAYER_SET_INDEX, binding = idProjectionUBO) readonly buffer ProjectionUBOVector {
+    ProjectionUBO projection_ubo[];
+} projectionVector;
+
 layout(set = LAYER_SET_INDEX, binding = idHeatmapEvaluatedPropsUBO) uniform HeatmapEvaluatedPropsUBO {
     float weight;
     float radius;
@@ -389,7 +403,12 @@ void main() {
         return;
     }
 
+#ifdef PROJECTION_GLOBE
+    // On the globe each vertex is projected onto the sphere, as in GL JS.
+    gl_Position = projectTile(in_position, in_position, projectionVector.projection_ubo[constant.ubo_index]);
+#else
     gl_Position = drawable.matrix * vec4(in_position, 0, 1);
+#endif
     // Shrinks the screen to the middle of the texture, which leaves the margin around it to what
     // lies just past the screen's edges.
     gl_Position.xy *= fill.screen_share;

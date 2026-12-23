@@ -178,6 +178,7 @@ struct GlobalIndexUBO {
 
 @group(0) @binding(1) var<uniform> globalIndex: GlobalIndexUBO;
 @group(0) @binding(2) var<storage, read> drawableVector: array<HeatmapDrawableUBO>;
+@group(0) @binding(4) var<storage, read> projectionVector: array<ProjectionUBO>;
 @group(0) @binding(5) var<uniform> props: HeatmapEvaluatedPropsUBO;
 
 // Effective "0" in the kernel density texture, as in the point shader: the quad reaches as far
@@ -210,7 +211,8 @@ fn main(in: VertexInput) -> VertexOutput {
 
     // The kernel is a Gaussian with sigma = radius / 3, in tile units, as for a point, which takes a
     // negative radius as its size too.
-    let sigma = abs(radius) / 3.0 * drawable.extrude_scale;
+    // On the globe a tile unit spans less ground towards the poles, so sigma follows the segment's latitude, as in GL JS.
+    let sigma = abs(radius) / 3.0 * drawable.extrude_scale * projectLineThickness((start.y + end.y) * 0.5, projectionVector[globalIndex.value]);
     let reach = sqrt(max(-2.0 * log(ZERO / max(weight * props.intensity, ZERO)), 0.0));
     let len = length(end - start);
     let dir = (end - start) / len;
@@ -220,7 +222,12 @@ fn main(in: VertexInput) -> VertexOutput {
     let across = corner.y * reach * sigma;
     let pos = start + dir * along + normal * across;
 
+#ifdef PROJECTION_GLOBE
+    // On the globe the quad is projected onto the sphere, as in GL JS.
+    out.position = projectTileWithElevation(pos, 0.0, projectionVector[globalIndex.value]);
+#else
     out.position = drawable.matrix * vec4<f32>(pos, 0.0, 1.0);
+#endif
     out.weight = weight;
     // Distances from the segment's start, in units of sigma.
     out.coord = vec2<f32>(along, across) / sigma;
@@ -331,6 +338,7 @@ struct GlobalIndexUBO {
 
 @group(0) @binding(1) var<uniform> globalIndex: GlobalIndexUBO;
 @group(0) @binding(2) var<storage, read> drawableVector: array<HeatmapDrawableUBO>;
+@group(0) @binding(4) var<storage, read> projectionVector: array<ProjectionUBO>;
 @group(0) @binding(5) var<uniform> props: HeatmapEvaluatedPropsUBO;
 @group(0) @binding(6) var<uniform> fill: HeatmapFillPropsUBO;
 
@@ -362,7 +370,12 @@ fn main(in: VertexInput) -> VertexOutput {
     }
 
     let pos = vec2<f32>(f32(in.position.x), f32(in.position.y));
+#ifdef PROJECTION_GLOBE
+    // On the globe each vertex is projected onto the sphere, as in GL JS.
+    out.position = projectTileWithPoles(pos, pos, projectionVector[globalIndex.value]);
+#else
     out.position = drawable.matrix * vec4<f32>(pos, 0.0, 1.0);
+#endif
     // Shrinks the screen to the middle of the texture, which leaves the margin around it to what
     // lies just past the screen's edges.
     out.position = vec4<f32>(out.position.xy * fill.screen_share, out.position.zw);
