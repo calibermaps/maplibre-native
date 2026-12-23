@@ -495,6 +495,18 @@ const char* vectorStyle = R"STYLE({
 
 const LatLng testStart{38.15224, -120.83795};
 
+// z, x and y of a request for a tile of `source`, from its URL ("http://example.com/image/15-5-7.png")
+std::optional<std::array<int, 3>> tileOfURL(const std::string& url, const std::string& source) {
+    const std::string prefix = "http://example.com/" + source + "/";
+    if (url.rfind(prefix, 0) != 0) return std::nullopt;
+    int z = 0;
+    int x = 0;
+    int y = 0;
+    // NOLINTNEXTLINE(cert-err34-c)
+    if (std::sscanf(url.c_str() + prefix.size(), "%d-%d-%d", &z, &x, &y) != 3) return std::nullopt;
+    return std::array<int, 3>{z, x, y};
+}
+
 // A continuous map with terrain at a tilt of 60 degrees over a LinkFileSource, moved by the test
 // in real time: the camera's motion is measured against the clock.
 class WarmingTest {
@@ -522,7 +534,7 @@ public:
                        .withCenter(LatLng{latitude, longitude})
                        .withZoom(camera.zoom)
                        .withBearing(camera.bearing)
-                       .withPitch(60.0));
+                       .withPitch(pitch));
     }
 
     void turnLoop() {
@@ -571,6 +583,9 @@ public:
         }
         travelled += speed * seconds;
     }
+
+    /// Of every camera the test makes
+    double pitch = 60.0;
 
     util::RunLoop loop;
     std::shared_ptr<LinkFileSource> fileSource = std::make_shared<LinkFileSource>();
@@ -1076,6 +1091,66 @@ TEST(TerrainTileWarming, AsksForNothingOutsideASourcesBounds) {
 }
 
 // With the camera still, nothing else draws a frame: the wait has to end all the same.
+// The cover of the camera's predicted view takes from the view's own cover what is not the camera's
+// (the tile cap and where it is measured from, the zoom the adaptive rule starts from): these two
+// tests fail when the predicted cover keeps the present camera's.
+TEST(TerrainTileWarming, AsksAtTheDetailTheCameraIsZoomingTo) {
+    WarmingTest test;
+    test.map.setTileLodMode(TileLodMode::Adaptive);
+    test.map.setTerrainFetchAhead(true);
+    test.loadStart();
+    test.jumpTo(Camera{.zoom = 14.0});
+    test.runFor(2.0);
+    test.fileSource->resetCounts();
+    test.fileSource->latency = 0.1;
+
+    // Zooming in at half a level a second: the view's tiles get one level deeper at zoom 14.5, and
+    // those of the view the camera is heading for 0.6 s before that.
+    int deepestView = 0;
+    int deepestAhead = 0;
+    bool aheadFirst = false;
+    const double began = monotonicSeconds();
+    for (double t = 0; t < 2.0; t = monotonicSeconds() - began) {
+        test.jumpTo(Camera{.zoom = 14.0 + 0.5 * t});
+        test.turnLoop();
+        for (const auto& [url, stats] : test.fileSource->tiles) {
+            if (const auto tile = tileOfURL(url, "image")) deepestView = std::max(deepestView, (*tile)[0]);
+        }
+        for (const auto& url : test.fileSource->aheadURLs) {
+            if (const auto tile = tileOfURL(url, "image")) deepestAhead = std::max(deepestAhead, (*tile)[0]);
+        }
+        if (deepestView > 0 && deepestAhead > deepestView) aheadFirst = true;
+    }
+    EXPECT_GT(deepestAhead, 0);
+    EXPECT_TRUE(aheadFirst) << "deepest asked for by the view " << deepestView << ", ahead " << deepestAhead;
+}
+
+TEST(TerrainTileWarming, KeepsTheCapAroundWhereTheCameraIsHeading) {
+    WarmingTest test;
+    // The smallest cap on the tiles of a source, over a view that needs more than it
+    test.map.setTerrainLoadMode(TerrainLoadMode::Performance);
+    test.pitch = 80.0;
+    test.map.setTerrainFetchAhead(true);
+    test.loadStart();
+    test.fileSource->latency = 0.1;
+    test.pan(2.5);
+
+    // North edge of a tile, in web mercator: smaller is further north
+    const auto north = [](const std::array<int, 3>& tile) {
+        return static_cast<double>(tile[2]) / static_cast<double>(1u << tile[0]);
+    };
+    double viewNorth = 1.0;
+    double aheadNorth = 1.0;
+    for (const auto& [url, stats] : test.fileSource->tiles) {
+        if (const auto tile = tileOfURL(url, "image")) viewNorth = std::min(viewNorth, north(*tile));
+    }
+    for (const auto& url : test.fileSource->aheadURLs) {
+        if (const auto tile = tileOfURL(url, "image")) aheadNorth = std::min(aheadNorth, north(*tile));
+    }
+    // Some of what is fetched ahead lies beyond the furthest the view has asked for
+    EXPECT_LT(aheadNorth, viewNorth);
+}
+
 TEST(TerrainTileWarming, GivesUpAWaitWithTheCameraStill) {
     WarmingTest test;
     tileWarmingOptions().handOverSeconds = 30.0;
