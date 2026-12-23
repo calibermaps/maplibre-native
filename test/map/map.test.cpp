@@ -2759,8 +2759,13 @@ TEST(Map, HeatmapPolygonTexturesFreedWhileHidden) {
 
 TEST(Map, HeatmapLayerRemovalFreesItsTexture) {
     MapTest<> test;
-    test.map.getStyle().loadJSON(R"STYLE({"version": 8, "sources": {}, "layers": []})STYLE");
+    // A heatmap drawn and removed first, so that the textures the context makes the first time a layer
+    // needs them, and keeps for every layer, such as the one bound to a shader's unused samplers, are
+    // there before the count.
+    test.map.getStyle().loadJSON(HeatmapPolygonStyle);
     test.map.jumpTo(CameraOptions().withCenter(LatLng{0, 0}).withZoom(3.0));
+    test.frontend.render(test.map);
+    test.map.getStyle().removeLayer("heatmap");
     test.frontend.render(test.map);
     const auto empty = test.frontend.render(test.map).stats;
 
