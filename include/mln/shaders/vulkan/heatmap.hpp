@@ -180,7 +180,7 @@ struct ShaderSource<BuiltIn::HeatmapLineShader, gfx::Backend::Type::Vulkan> {
 
     static const std::array<AttributeInfo, 4> attributes;
     static constexpr std::array<AttributeInfo, 0> instanceAttributes{};
-    static const std::array<TextureInfo, 0> textures;
+    static const std::array<TextureInfo, 1> textures;
 
     static constexpr auto prelude = heatmapShaderPrelude;
     static constexpr auto vertex = R"(
@@ -210,12 +210,23 @@ struct HeatmapDrawableUBO {
     // Interpolations
     float weight_t;
     float radius_t;
-    float pad1;
+    float depth_enabled;
+    // 3D terrain elevation
+    vec4 dem_coords;
+    vec4 dem_unpack;
+    float dem_dim;
+    float dem_exaggeration;
+    float dem_enabled;
+    float units_to_pixels_y;
 };
 
 layout(std140, set = LAYER_SET_INDEX, binding = idHeatmapDrawableUBO) readonly buffer HeatmapDrawableUBOVector {
     HeatmapDrawableUBO drawable_ubo[];
 } drawableVector;
+
+// The Vulkan drawable binds textures by their texture-id enum value, so the binding must equal
+// idHeatmapDEMTexture (= 2)
+layout(set = DRAWABLE_IMAGE_SET_INDEX, binding = 2) uniform sampler2D dem_sampler;
 
 layout(set = LAYER_SET_INDEX, binding = idHeatmapEvaluatedPropsUBO) uniform HeatmapEvaluatedPropsUBO {
     float weight;
@@ -261,7 +272,13 @@ void main() {
     const float across = corner.y * reach * sigma;
     const vec2 pos = start + dir * along + normal * across;
 
-    gl_Position = drawable.matrix * vec4(pos, 0, 1);
+    // With 3D terrain on, each end of the segment sits at its own elevation, and the quad follows the
+    // slope between them on past the ends, so that the segments of a line meet, as in GL JS.
+    const float start_elevation = get_elevation(start, dem_sampler, drawable.dem_coords, drawable.dem_unpack, drawable.dem_dim, drawable.dem_exaggeration, drawable.dem_enabled);
+    const float end_elevation = get_elevation(end, dem_sampler, drawable.dem_coords, drawable.dem_unpack, drawable.dem_dim, drawable.dem_exaggeration, drawable.dem_enabled);
+    const float elevation = start_elevation + (end_elevation - start_elevation) * along / len;
+
+    gl_Position = drawable.matrix * vec4(pos, elevation, 1);
     gl_Position.y *= -1.0;
 
     frag_weight = weight;
@@ -323,7 +340,7 @@ struct ShaderSource<BuiltIn::HeatmapFillShader, gfx::Backend::Type::Vulkan> {
 
     static const std::array<AttributeInfo, 3> attributes;
     static constexpr std::array<AttributeInfo, 0> instanceAttributes{};
-    static const std::array<TextureInfo, 0> textures;
+    static const std::array<TextureInfo, 1> textures;
 
     static constexpr auto prelude = heatmapShaderPrelude;
     static constexpr auto vertex = R"(
@@ -348,12 +365,23 @@ struct HeatmapDrawableUBO {
     // Interpolations
     float weight_t;
     float radius_t;
-    float pad1;
+    float depth_enabled;
+    // 3D terrain elevation
+    vec4 dem_coords;
+    vec4 dem_unpack;
+    float dem_dim;
+    float dem_exaggeration;
+    float dem_enabled;
+    float units_to_pixels_y;
 };
 
 layout(std140, set = LAYER_SET_INDEX, binding = idHeatmapDrawableUBO) readonly buffer HeatmapDrawableUBOVector {
     HeatmapDrawableUBO drawable_ubo[];
 } drawableVector;
+
+// The Vulkan drawable binds textures by their texture-id enum value, so the binding must equal
+// idHeatmapDEMTexture (= 2)
+layout(set = DRAWABLE_IMAGE_SET_INDEX, binding = 2) uniform sampler2D dem_sampler;
 
 layout(set = LAYER_SET_INDEX, binding = idHeatmapEvaluatedPropsUBO) uniform HeatmapEvaluatedPropsUBO {
     float weight;
@@ -401,7 +429,9 @@ void main() {
         return;
     }
 
-    gl_Position = drawable.matrix * vec4(in_position, 0, 1);
+    // With 3D terrain on, each vertex sits at the terrain's elevation, as in GL JS.
+    const float elevation = get_elevation(in_position, dem_sampler, drawable.dem_coords, drawable.dem_unpack, drawable.dem_dim, drawable.dem_exaggeration, drawable.dem_enabled);
+    gl_Position = drawable.matrix * vec4(in_position, elevation, 1);
     // Shrinks the screen to the middle of the texture, which leaves the margin around it to what
     // lies just past the screen's edges.
     gl_Position.xy *= fill.screen_share;

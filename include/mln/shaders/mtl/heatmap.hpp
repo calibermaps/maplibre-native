@@ -198,7 +198,7 @@ struct ShaderSource<BuiltIn::HeatmapLineShader, gfx::Backend::Type::Metal> {
 
     static const std::array<AttributeInfo, 4> attributes;
     static constexpr std::array<AttributeInfo, 0> instanceAttributes{};
-    static const std::array<TextureInfo, 0> textures;
+    static const std::array<TextureInfo, 1> textures;
 
     static constexpr auto prelude = heatmapShaderPrelude;
     static constexpr auto source = R"(
@@ -229,7 +229,9 @@ constant const float ZERO = 1.0 / 255.0 / 16.0;
 FragmentStage vertex vertexMain(thread const VertexStage vertx [[stage_in]],
                                 device const uint32_t& uboIndex [[buffer(idGlobalUBOIndex)]],
                                 device const HeatmapDrawableUBO* drawableVector [[buffer(idHeatmapDrawableUBO)]],
-                                device const HeatmapEvaluatedPropsUBO& props [[buffer(idHeatmapEvaluatedPropsUBO)]]) {
+                                device const HeatmapEvaluatedPropsUBO& props [[buffer(idHeatmapEvaluatedPropsUBO)]],
+                                texture2d<float, access::sample> demTexture [[texture(0)]],
+                                sampler demSampler [[sampler(0)]]) {
 
     device const HeatmapDrawableUBO& drawable = drawableVector[uboIndex];
 
@@ -262,8 +264,16 @@ FragmentStage vertex vertexMain(thread const VertexStage vertx [[stage_in]],
     const float across = corner.y * reach * sigma;
     const float2 pos = start + dir * along + normal * across;
 
+    // With 3D terrain on, each end of the segment sits at its own elevation, and the quad follows the
+    // slope between them on past the ends, so that the segments of a line meet, as in GL JS.
+    const float start_elevation = get_elevation(start, demTexture, demSampler, drawable.dem_coords, drawable.dem_unpack,
+                                                drawable.dem_dim, drawable.dem_exaggeration, drawable.dem_enabled);
+    const float end_elevation = get_elevation(end, demTexture, demSampler, drawable.dem_coords, drawable.dem_unpack,
+                                              drawable.dem_dim, drawable.dem_exaggeration, drawable.dem_enabled);
+    const float elevation = start_elevation + (end_elevation - start_elevation) * along / len;
+
     return {
-        .position    = drawable.matrix * float4(pos, 0, 1),
+        .position    = drawable.matrix * float4(pos, elevation, 1),
         .weight      = weight,
         // Distances from the segment's start, in units of sigma.
         .coord       = float2(along, across) / sigma,
@@ -308,7 +318,7 @@ struct ShaderSource<BuiltIn::HeatmapFillShader, gfx::Backend::Type::Metal> {
 
     static const std::array<AttributeInfo, 3> attributes;
     static constexpr std::array<AttributeInfo, 0> instanceAttributes{};
-    static const std::array<TextureInfo, 0> textures;
+    static const std::array<TextureInfo, 1> textures;
 
     static constexpr auto prelude = heatmapShaderPrelude;
     static constexpr auto source = R"(
@@ -337,7 +347,9 @@ FragmentStage vertex vertexMain(thread const VertexStage vertx [[stage_in]],
                                 device const uint32_t& uboIndex [[buffer(idGlobalUBOIndex)]],
                                 device const HeatmapDrawableUBO* drawableVector [[buffer(idHeatmapDrawableUBO)]],
                                 device const HeatmapEvaluatedPropsUBO& props [[buffer(idHeatmapEvaluatedPropsUBO)]],
-                                device const HeatmapFillPropsUBO& fill [[buffer(idHeatmapFillPropsUBO)]]) {
+                                device const HeatmapFillPropsUBO& fill [[buffer(idHeatmapFillPropsUBO)]],
+                                texture2d<float, access::sample> demTexture [[texture(0)]],
+                                sampler demSampler [[sampler(0)]]) {
 
     device const HeatmapDrawableUBO& drawable = drawableVector[uboIndex];
 
@@ -365,7 +377,11 @@ FragmentStage vertex vertexMain(thread const VertexStage vertx [[stage_in]],
 
     // Shrinks the screen to the middle of the texture, which leaves the margin around it to what
     // lies just past the screen's edges.
-    float4 position = drawable.matrix * float4(float2(vertx.pos), 0, 1);
+    // With 3D terrain on, each vertex sits at the terrain's elevation, as in GL JS.
+    const float elevation = get_elevation(float2(vertx.pos), demTexture, demSampler, drawable.dem_coords,
+                                          drawable.dem_unpack, drawable.dem_dim, drawable.dem_exaggeration,
+                                          drawable.dem_enabled);
+    float4 position = drawable.matrix * float4(float2(vertx.pos), elevation, 1);
     position.xy *= fill.screen_share;
     return {
         .position    = position,

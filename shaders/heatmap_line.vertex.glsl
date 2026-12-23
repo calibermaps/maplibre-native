@@ -9,8 +9,17 @@ layout (std140) uniform HeatmapDrawableUBO {
     // Interpolations
     lowp float u_weight_t;
     lowp float u_radius_t;
-    lowp float drawable_pad1;
+    lowp float u_depth_enabled;
+    // 3D terrain elevation
+    highp vec4 u_dem_coords;
+    highp vec4 u_dem_unpack;
+    highp float u_dem_dim;
+    highp float u_dem_exaggeration;
+    lowp float u_dem_enabled;
+    highp float u_units_to_pixels_y;
 };
+
+uniform sampler2D u_dem;
 
 layout (std140) uniform HeatmapEvaluatedPropsUBO {
     highp float u_weight;
@@ -47,9 +56,15 @@ void main(void) {
     highp float across = a_corner.y * reach * sigma;
     highp vec2 pos = start + dir * along + normal * across;
 
+    // With 3D terrain on, each end of the segment sits at its own elevation, and the quad follows the
+    // slope between them on past the ends, so that the segments of a line meet, as in GL JS.
+    highp float start_elevation = get_elevation(start, u_dem, u_dem_coords, u_dem_unpack, u_dem_dim, u_dem_exaggeration, u_dem_enabled);
+    highp float end_elevation = get_elevation(end, u_dem, u_dem_coords, u_dem_unpack, u_dem_dim, u_dem_exaggeration, u_dem_enabled);
+    highp float elevation = start_elevation + (end_elevation - start_elevation) * along / len;
+
     // Distances from the segment's start, in units of sigma.
     v_coord = vec2(along, across) / sigma;
     v_length = len / sigma;
 
-    gl_Position = u_matrix * vec4(pos, 0, 1);
+    gl_Position = u_matrix * vec4(pos, elevation, 1);
 }
