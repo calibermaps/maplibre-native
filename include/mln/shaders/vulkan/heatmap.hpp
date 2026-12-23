@@ -447,5 +447,116 @@ void main() {
 )";
 };
 
+template <>
+struct ShaderSource<BuiltIn::HeatmapScaleShader, gfx::Backend::Type::Vulkan> {
+    static constexpr const char* name = "HeatmapScaleShader";
+
+    static const std::array<AttributeInfo, 1> attributes;
+    static constexpr std::array<AttributeInfo, 0> instanceAttributes{};
+    static const std::array<TextureInfo, 0> textures;
+
+    static constexpr auto prelude = heatmapShaderPrelude;
+    static constexpr auto vertex = R"(
+
+layout(location = 0) in ivec2 in_position;
+
+layout(push_constant) uniform Constants {
+    int ubo_index;
+} constant;
+
+struct HeatmapDrawableUBO {
+    mat4 matrix;
+    float extrude_scale;
+    // Interpolations
+    float weight_t;
+    float radius_t;
+    float globe_extrude_scale;
+};
+
+layout(std140, set = LAYER_SET_INDEX, binding = idHeatmapDrawableUBO) readonly buffer HeatmapDrawableUBOVector {
+    HeatmapDrawableUBO drawable_ubo[];
+} drawableVector;
+
+layout(std140, set = LAYER_SET_INDEX, binding = idProjectionUBO) readonly buffer ProjectionUBOVector {
+    ProjectionUBO projection_ubo[];
+} projectionVector;
+
+layout(location = 0) out vec2 frag_pos;
+layout(location = 1) out float frag_tile_units_per_pixel;
+layout(location = 2) out vec2 frag_pole_scale;
+layout(location = 3) out float frag_pole;
+layout(location = 4) out vec4 frag_clip;
+
+#ifdef PROJECTION_GLOBE
+// Where `pos` lands on the screen, from -1 to 1 across and down.
+vec2 projectToScreen(vec2 pos, ProjectionUBO projection) {
+    const vec4 clip = projectTile(pos, pos, projection);
+    return clip.xy / clip.w;
+}
+#endif
+
+// Projects the tile's ground as the fill shader projects polygons, and carries its tile coordinates and how
+// many tile units a pixel of ground is there, as the line kernel measures it, as GL JS does. The globe's pole
+// caps join the edge of the tile to the pole vertices, whose tile coordinates say nothing of where they are,
+// so the caps carry a scale worked out at each vertex, from where points a little across and down from it
+// land, at the nearest corner of the tile for a pole vertex. The texture has one texel to four physical
+// pixels across and down.
+void main() {
+    const HeatmapDrawableUBO drawable = drawableVector.drawable_ubo[constant.ubo_index];
+    const ProjectionUBO projection = projectionVector.projection_ubo[constant.ubo_index];
+    const vec2 raw = vec2(in_position);
+    const bool pole = raw.y < -32767.5 || raw.y > 32766.5;
+    const vec2 pos = pole ? clamp(raw, 0.0, 8192.0) : raw;
+    frag_pos = pos;
+    frag_tile_units_per_pixel = drawable.extrude_scale * projectLineThickness(pos.y, projection);
+
+#ifdef PROJECTION_GLOBE
+    const vec2 here = projectToScreen(pos, projection);
+    const vec2 across = (projectToScreen(pos + vec2(16.0, 0.0), projection) - here) / 16.0;
+    const vec2 down = (projectToScreen(pos + vec2(0.0, 16.0), projection) - here) / 16.0;
+    frag_pole_scale = frag_tile_units_per_pixel * vec2(length(vec2(across.x, down.x)), length(vec2(across.y, down.y)));
+    frag_pole = pole ? 1.0 : 0.0;
+    gl_Position = projectTile(raw, raw, projection);
+    frag_clip = gl_Position;
+#else
+    frag_clip = vec4(0.0, 0.0, 0.0, 1.0);
+    frag_pole_scale = vec2(0.0);
+    frag_pole = 0.0;
+    gl_Position = drawable.matrix * vec4(raw, 0, 1);
+#endif
+    gl_Position.y *= -1.0;
+}
+)";
+
+    static constexpr auto fragment = R"(
+
+layout(location = 0) in vec2 frag_pos;
+layout(location = 1) in float frag_tile_units_per_pixel;
+layout(location = 2) in vec2 frag_pole_scale;
+layout(location = 3) in float frag_pole;
+layout(location = 4) in vec4 frag_clip;
+
+layout(location = 0) out vec4 out_color;
+
+// How many texels of this texture a pixel of ground spans here, across the screen in r and down it in g:
+// the spread, along each screen axis, of a circle on the ground one pixel across.
+void main() {
+    const vec2 across = dFdx(frag_pos);
+    const vec2 down = dFdy(frag_pos);
+    // The pole caps' scale is in screen units of -1 to 1, which the screen position's step from one
+    // texel to the next turns into texels.
+    const vec2 screen = frag_clip.xy / frag_clip.w;
+    const vec2 texel = vec2(abs(dFdx(screen.x)), abs(dFdy(screen.y)));
+    if (frag_pole > 0.0) {
+        out_color = vec4(frag_pole_scale / max(texel, vec2(1e-20)), 0.0, 1.0);
+        return;
+    }
+    const float area = abs(across.x * down.y - across.y * down.x);
+    const float scale = frag_tile_units_per_pixel / max(area, 1e-20);
+    out_color = vec4(scale * length(down), scale * length(across), 0.0, 1.0);
+}
+)";
+};
+
 } // namespace shaders
 } // namespace mln
