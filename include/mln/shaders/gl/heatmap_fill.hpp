@@ -68,7 +68,16 @@ highp float radius = u_radius;
         return;
     }
 
+#ifdef PROJECTION_GLOBE
+    // On the globe each vertex is projected onto the sphere, as in GL JS.
+    gl_Position = projectTile(a_pos, a_pos);
+#else
     gl_Position = u_matrix * vec4(a_pos, 0, 1);
+    // Pole vertices, which the globe places at the poles, are dropped on a flat map, as GL JS drops them.
+    if (a_pos.y < -32767.5 || a_pos.y > 32766.5) {
+        gl_Position.z = -10000000.0;
+    }
+#endif
     // Shrinks the screen to the middle of the texture, which leaves the margin around it to what
     // lies just past the screen's edges.
     gl_Position.xy *= u_screen_share;

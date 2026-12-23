@@ -297,6 +297,7 @@ const std::vector<TextureInfo> HeatmapShaderInfo::textures = {};
 using HeatmapLineShaderInfo = ShaderInfo<BuiltIn::HeatmapLineShader, gfx::Backend::Type::OpenGL>;
 
 const std::vector<UniformBlockInfo> HeatmapLineShaderInfo::uniformBlocks = {
+    UniformBlockInfo{"ProjectionUBO", idProjectionUBO},
     UniformBlockInfo{"HeatmapDrawableUBO", idHeatmapDrawableUBO},
     UniformBlockInfo{"HeatmapEvaluatedPropsUBO", idHeatmapEvaluatedPropsUBO},
 };
@@ -312,6 +313,7 @@ const std::vector<TextureInfo> HeatmapLineShaderInfo::textures = {};
 using HeatmapFillShaderInfo = ShaderInfo<BuiltIn::HeatmapFillShader, gfx::Backend::Type::OpenGL>;
 
 const std::vector<UniformBlockInfo> HeatmapFillShaderInfo::uniformBlocks = {
+    UniformBlockInfo{"ProjectionUBO", idProjectionUBO},
     UniformBlockInfo{"HeatmapDrawableUBO", idHeatmapDrawableUBO},
     UniformBlockInfo{"HeatmapEvaluatedPropsUBO", idHeatmapEvaluatedPropsUBO},
     UniformBlockInfo{"HeatmapFillPropsUBO", idHeatmapFillPropsUBO},

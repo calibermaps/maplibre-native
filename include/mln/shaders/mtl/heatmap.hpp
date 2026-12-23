@@ -205,6 +205,7 @@ constant const float ZERO = 1.0 / 255.0 / 16.0;
 FragmentStage vertex vertexMain(thread const VertexStage vertx [[stage_in]],
                                 device const uint32_t& uboIndex [[buffer(idGlobalUBOIndex)]],
                                 device const HeatmapDrawableUBO* drawableVector [[buffer(idHeatmapDrawableUBO)]],
+                                device const ProjectionUBO* projectionVector [[buffer(idProjectionUBO)]],
                                 device const HeatmapEvaluatedPropsUBO& props [[buffer(idHeatmapEvaluatedPropsUBO)]]) {
 
     device const HeatmapDrawableUBO& drawable = drawableVector[uboIndex];
@@ -228,7 +229,9 @@ FragmentStage vertex vertexMain(thread const VertexStage vertx [[stage_in]],
 
     // The kernel is a Gaussian with sigma = radius / 3, in tile units, as for a point, which takes a
     // negative radius as its size too.
-    const float sigma = abs(radius) / 3.0 * drawable.extrude_scale;
+    // On the globe a tile unit spans less ground towards the poles, so sigma follows the segment's latitude, as in GL JS.
+    const float sigma = abs(radius) / 3.0 * drawable.extrude_scale *
+                        projectLineThickness((start.y + end.y) * 0.5, projectionVector[uboIndex]);
     const float reach = sqrt(max(-2.0 * log(ZERO / max(weight * props.intensity, ZERO)), 0.0));
     const float len = length(end - start);
     const float2 dir = (end - start) / len;
@@ -238,8 +241,15 @@ FragmentStage vertex vertexMain(thread const VertexStage vertx [[stage_in]],
     const float across = corner.y * reach * sigma;
     const float2 pos = start + dir * along + normal * across;
 
+#if defined(PROJECTION_GLOBE)
+    // On the globe the quad is projected onto the sphere, as in GL JS.
+    const float4 position = projectTileWithElevation(pos, 0.0, projectionVector[uboIndex]);
+#else
+    const float4 position = drawable.matrix * float4(pos, 0, 1);
+#endif
+
     return {
-        .position    = drawable.matrix * float4(pos, 0, 1),
+        .position    = position,
         .weight      = weight,
         // Distances from the segment's start, in units of sigma.
         .coord       = float2(along, across) / sigma,
@@ -312,6 +322,7 @@ struct FragmentStage {
 FragmentStage vertex vertexMain(thread const VertexStage vertx [[stage_in]],
                                 device const uint32_t& uboIndex [[buffer(idGlobalUBOIndex)]],
                                 device const HeatmapDrawableUBO* drawableVector [[buffer(idHeatmapDrawableUBO)]],
+                                device const ProjectionUBO* projectionVector [[buffer(idProjectionUBO)]],
                                 device const HeatmapEvaluatedPropsUBO& props [[buffer(idHeatmapEvaluatedPropsUBO)]],
                                 device const HeatmapFillPropsUBO& fill [[buffer(idHeatmapFillPropsUBO)]]) {
 
@@ -341,7 +352,16 @@ FragmentStage vertex vertexMain(thread const VertexStage vertx [[stage_in]],
 
     // Shrinks the screen to the middle of the texture, which leaves the margin around it to what
     // lies just past the screen's edges.
+#if defined(PROJECTION_GLOBE)
+    // On the globe each vertex is projected onto the sphere, as in GL JS.
+    float4 position = projectTile(float2(vertx.pos), float2(vertx.pos), projectionVector[uboIndex]);
+#else
     float4 position = drawable.matrix * float4(float2(vertx.pos), 0, 1);
+    // Pole vertices, which the globe places at the poles, are dropped on a flat map, as GL JS drops them.
+    if (vertx.pos.y < -32767.5 || vertx.pos.y > 32766.5) {
+        position.z = -10000000.0;
+    }
+#endif
     position.xy *= fill.screen_share;
     return {
         .position    = position,
