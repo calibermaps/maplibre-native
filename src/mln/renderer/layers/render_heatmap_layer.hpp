@@ -101,7 +101,14 @@ private:
     /// release those of blurs no longer drawn.
     void updatePolygonTargets(gfx::Context&,
                               const std::vector<HeatmapPolygonTextureSizes>& sizes,
+                              const Size& screenSize,
                               UniqueChangeRequestVec&);
+
+    /// Draw the ground of each render tile into the ground scale texture that the polygon blurs follow.
+    void updateGroundScale(gfx::Context&, gfx::ShaderRegistry&);
+
+    /// Make the grid and the quads that the ground is drawn into the ground scale texture with, if not made yet.
+    void ensureGroundScaleMeshes();
 
     /// Remove the layer groups that add polygon blurs into the density texture, from the one of blur
     /// `first` on.
@@ -111,7 +118,6 @@ private:
     /// texture, for the blurs of `ladder`. They are built again only when the blurs' targets change.
     void updatePolygonPasses(gfx::Context&,
                              gfx::ShaderRegistry&,
-                             const TransformState&,
                              const PaintParameters&,
                              const HeatmapPolygonBlurLadder& ladder);
 
@@ -146,6 +152,7 @@ private:
     gfx::ShaderGroupPtr heatmapShaderGroup;
     gfx::ShaderGroupPtr heatmapLineShaderGroup;
     gfx::ShaderGroupPtr heatmapFillShaderGroup;
+    gfx::ShaderGroupPtr heatmapScaleShaderGroup;
     gfx::ShaderProgramBasePtr heatmapBlurShader;
     gfx::ShaderProgramBasePtr heatmapTextureShader;
     RenderTargetPtr renderTarget;
@@ -182,6 +189,23 @@ private:
         std::array<const RenderTargetPtr*, 4> targets() const { return {&area, &coverage, &blur, &blurred}; }
     };
     std::vector<PolygonBlurTargets> polygonBlurTargets;
+
+    // How many texels of the texture below a pixel of ground spans across the screen and down it, as in GL
+    // JS: the polygon blurs spread over pixels of ground, so they read how wide they are on the screen here.
+    // Drawn from the ground of the render tiles, raised onto 3D terrain, before the blurs. It is made with
+    // the blurs' targets and freed with them.
+    RenderTargetPtr groundScaleTarget;
+    LayerTweakerPtr groundScaleTweaker;
+
+    // The ground that is drawn into the ground scale texture: a grid over a tile, and the quads that carry the
+    // top and bottom rows of tiles on past the north and south edges of the world, where there are no tiles,
+    // as far as the blur of a polygon on an edge reaches.
+    struct GroundScaleMesh {
+        std::shared_ptr<TextureVertexVector> vertices;
+        std::shared_ptr<gfx::IndexVector<gfx::Triangles>> indices;
+        SegmentVector segments;
+    };
+    std::array<GroundScaleMesh, 3> groundScaleMeshes;
 
     // Whether the quads of the polygon passes are to be built again, as when the blurs' targets change.
     bool polygonPassesStale = true;
