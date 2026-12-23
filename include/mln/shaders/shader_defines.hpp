@@ -124,12 +124,18 @@ enum {
 
 enum {
     idHeatmapEvaluatedPropsUBO = getEnumValue(heatmapLayerSSBOCount, layerUBOStartId),
+    idHeatmapFillPropsUBO,
     heatmapLayerUBOCount
 };
 
 enum {
     idHeatmapTexturePropsUBO = getEnumValue(drawableReservedUBOCount, layerUBOStartId),
     heatmapTextureUBOCount
+};
+
+enum {
+    idHeatmapBlurPropsUBO = getEnumValue(drawableReservedUBOCount, layerUBOStartId),
+    heatmapBlurUBOCount
 };
 
 enum {
@@ -294,6 +300,7 @@ static constexpr uint32_t maxUBOCountPerShader = std::max({static_cast<uint32_t>
                                                            static_cast<uint32_t>(fillUBOCount),
                                                            static_cast<uint32_t>(fillExtrusionUBOCount),
                                                            static_cast<uint32_t>(heatmapTextureUBOCount),
+                                                           static_cast<uint32_t>(heatmapBlurUBOCount),
                                                            static_cast<uint32_t>(heatmapUBOCount),
                                                            static_cast<uint32_t>(hillshadePrepareUBOCount),
                                                            static_cast<uint32_t>(hillshadeUBOCount),
@@ -496,6 +503,10 @@ enum {
     // Data driven
     idHeatmapWeightVertexAttribute,
     idHeatmapRadiusVertexAttribute,
+
+    // Line segments
+    idHeatmapSegmentVertexAttribute,
+    idHeatmapCornerVertexAttribute,
 
     heatmapVertexAttributeCount
 };

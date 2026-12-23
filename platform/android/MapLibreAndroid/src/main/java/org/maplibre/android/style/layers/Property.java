@@ -438,6 +438,32 @@ public final class Property {
   @Retention(RetentionPolicy.SOURCE)
   public @interface TEXT_TRANSFORM {}
 
+  // HEATMAP_GEOMETRY_MODE: How lines and polygons contribute to the heatmap. Each feature is spread out as geometry of at most this type: a polygon contributes over its area with `polygon`, along its outlines with `line`, and at its vertices with `point`. The values follow the geometry types that the `geometry-type` expression returns, `Point`, `LineString` and `Polygon`, but are lowercase, with `line` for `LineString`.
+
+  /**
+   * Every vertex of every feature is drawn as a point, so lines and polygon outlines contribute only at their vertices and the inside of a polygon contributes nothing.
+   */
+  public static final String HEATMAP_GEOMETRY_MODE_POINT = "point";
+  /**
+   * Lines contribute along their whole length, spread by the same kernel as a point, so a long line adds {@link HEATMAP_WEIGHT} times {@link HEATMAP_INTENSITY}. Polygons contribute along their outlines in the same way, as if each ring were a line. Points are drawn as with {@link Property#HEATMAP_GEOMETRY_MODE_POINT}.
+   */
+  public static final String HEATMAP_GEOMETRY_MODE_LINE = "line";
+  /**
+   * Lines contribute as with {@link Property#HEATMAP_GEOMETRY_MODE_LINE}, and polygons over their whole area, spread by the same kernel as a point, so the inside of a large polygon adds {@link HEATMAP_WEIGHT} times {@link HEATMAP_INTENSITY}. Points are drawn as with {@link Property#HEATMAP_GEOMETRY_MODE_POINT}.
+   */
+  public static final String HEATMAP_GEOMETRY_MODE_POLYGON = "polygon";
+
+  /**
+   * How lines and polygons contribute to the heatmap. Each feature is spread out as geometry of at most this type: a polygon contributes over its area with `polygon`, along its outlines with `line`, and at its vertices with `point`. The values follow the geometry types that the `geometry-type` expression returns, `Point`, `LineString` and `Polygon`, but are lowercase, with `line` for `LineString`.
+   */
+  @StringDef({
+      HEATMAP_GEOMETRY_MODE_POINT,
+      HEATMAP_GEOMETRY_MODE_LINE,
+      HEATMAP_GEOMETRY_MODE_POLYGON,
+    })
+  @Retention(RetentionPolicy.SOURCE)
+  public @interface HEATMAP_GEOMETRY_MODE {}
+
   // FILL_TRANSLATE_ANCHOR: Controls the frame of reference for `fill-translate`.
 
   /**
@@ -648,7 +674,7 @@ public final class Property {
   @Retention(RetentionPolicy.SOURCE)
   public @interface HILLSHADE_ILLUMINATION_ANCHOR {}
 
-  // HILLSHADE_METHOD: The hillshade algorithm to use, one of `standard`, `basic`, `combined`, `igor`, or `multidirectional`. ![image](assets/hillshade_methods.png)
+  // HILLSHADE_METHOD: The hillshade algorithm to use, one of `standard`, `basic`, `combined`, `igor`, or `multidirectional`.
 
   /**
    * The legacy hillshade method.
@@ -672,7 +698,7 @@ public final class Property {
   public static final String HILLSHADE_METHOD_MULTIDIRECTIONAL = "multidirectional";
 
   /**
-   * The hillshade algorithm to use, one of `standard`, `basic`, `combined`, `igor`, or `multidirectional`. ![image](assets/hillshade_methods.png)
+   * The hillshade algorithm to use, one of `standard`, `basic`, `combined`, `igor`, or `multidirectional`.
    */
   @StringDef({
       HILLSHADE_METHOD_STANDARD,

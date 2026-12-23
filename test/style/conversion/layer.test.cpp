@@ -4,6 +4,8 @@
 #include <mln/style/conversion/json.hpp>
 #include <mln/style/conversion/layer.hpp>
 #include <mln/style/layers/background_layer_impl.hpp>
+#include <mln/style/layers/fill_extrusion_layer.hpp>
+#include <mln/style/layers/heatmap_layer.hpp>
 
 #include <rapidjson/prettywriter.h>
 
@@ -162,4 +164,62 @@ TEST(StyleConversion, SetGenericProperties) {
     const JSValue newMaxZoom(22.0f);
     layer->setProperty("maxzoom", Convertible(&newMaxZoom));
     EXPECT_EQ(22.0f, layer->getMaxZoom());
+}
+
+TEST(StyleConversion, HeatmapGeometryMode) {
+    auto layer = parseLayer(R"JSON({
+        "type": "heatmap",
+        "id": "heatmap",
+        "source": "tracks",
+        "layout": {
+            "heatmap-geometry-mode": "line"
+        }
+    })JSON");
+    ASSERT_NE(nullptr, layer);
+    auto& heatmap = static_cast<HeatmapLayer&>(*layer);
+    EXPECT_EQ(HeatmapGeometryModeType::Line, heatmap.getHeatmapGeometryMode().asConstant());
+    EXPECT_EQ(HeatmapGeometryModeType::Point, HeatmapLayer::getDefaultHeatmapGeometryMode().asConstant());
+
+    const JSValue polygon("polygon");
+    EXPECT_EQ(std::nullopt, layer->setProperty("heatmap-geometry-mode", Convertible(&polygon)));
+    EXPECT_EQ(HeatmapGeometryModeType::Polygon, heatmap.getHeatmapGeometryMode().asConstant());
+
+    const JSValue unknown("area");
+    EXPECT_NE(std::nullopt, layer->setProperty("heatmap-geometry-mode", Convertible(&unknown)));
+    EXPECT_EQ(HeatmapGeometryModeType::Polygon, heatmap.getHeatmapGeometryMode().asConstant());
+
+    // The style spec makes the property a constant, so it takes no expression or function: the values
+    // its validation test turns away, and a global-state one.
+    for (const char* bad : {R"("Polygon")",
+                            R"(["get", "mode"])",
+                            R"(["step", ["zoom"], "point", 8, "polygon"])",
+                            R"({"stops": [[0, "point"], [8, "polygon"]]})",
+                            R"(["case", ["global-state", "areas"], "polygon", "point"])"}) {
+        JSDocument document;
+        document.Parse<0>(bad);
+        EXPECT_NE(std::nullopt,
+                  layer->setProperty("heatmap-geometry-mode", Convertible(static_cast<const JSValue*>(&document))))
+            << bad;
+        EXPECT_EQ(HeatmapGeometryModeType::Polygon, heatmap.getHeatmapGeometryMode().asConstant()) << bad;
+    }
+
+    // The property is written back as a layout property.
+    const auto serialized = layer->serialize();
+    const auto& layout = *serialized.getObject()->at("layout").getObject();
+    EXPECT_EQ(Value{std::string{"polygon"}}, layout.at("heatmap-geometry-mode"));
+    EXPECT_EQ(Value{std::string{"polygon"}}, layer->getProperty("heatmap-geometry-mode").getValue());
+}
+
+TEST(StyleConversion, FillExtrusionRoundedCornerDistanceTakesExpressions) {
+    // The style spec makes this property a constant, but it shipped taking zoom expressions, and still does.
+    auto layer = parseLayer(R"JSON({
+        "type": "fill-extrusion",
+        "id": "buildings",
+        "source": "composite",
+        "layout": {
+            "fill-extrusion-rounded-corner-distance": ["interpolate", ["linear"], ["zoom"], 14, 0, 16, 4]
+        }
+    })JSON");
+    ASSERT_NE(nullptr, layer);
+    EXPECT_TRUE(static_cast<FillExtrusionLayer&>(*layer).getFillExtrusionRoundedCornerDistance().isExpression());
 }
