@@ -18,6 +18,17 @@ MapLibre welcomes participation and contributions from everyone. Please read [`M
 - A line label with `text-pitch-alignment: viewport` is no longer drawn folded over itself on a pitched map. Such a label follows its line as projected to the screen, where a bend that `text-max-angle` allowed at layout can be a hairpin: it is now left out once it turns by more than twice `text-max-angle` over three glyphs. While the camera moves, a label that was left out comes back only once it is within `text-max-angle` again, so it does not flicker; a map that is not pitched is unchanged ([#5030](https://github.com/maplibre/maplibre-native/pull/5030)).
 - Revalidate unusable cached resources when resuming an offline download ([#410](https://github.com/maplibre/maplibre-native/issues/410)).
 
+### Features
+
+- Add `MLNPluginTypeStyleLayer` for layers of a type that a plugin registers through the C plugin API, such as `gltf`. `MLNStyle` returns one for such a layer from the style JSON, and `-initWithIdentifier:type:source:error:` creates one to add at runtime. Set its properties by their style-spec names with `-setValue:forStyleProperty:error:`. Errors are reported with the new `MLNErrorCodeInvalidStyleLayer` ([#5287](https://github.com/maplibre/maplibre-native/pull/5287)).
+- Add `MLNHeatmapStyleLayer.heatmapGeometryMode` for the new `heatmap-geometry-mode` layout property, which spreads lines along their length, and polygons over their area or along their outlines, in a heatmap layer instead of drawing only their vertices ([#5243](https://github.com/maplibre/maplibre-native/issues/5243)).
+
+### Bug fixes
+
+- Heatmap layers now apply feature state to `heatmapWeight` and `heatmapRadius`.
+- Heatmap layers no longer count part of the map twice while its tiles load.
+- Heatmap layers answer feature queries, as in MapLibre GL JS: a point within the radius of a vertex, and with `heatmap-geometry-mode` a line or polygon outline within the radius, or anywhere inside a polygon.
+
 ## 7.1.0
 
 ### Features

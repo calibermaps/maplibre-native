@@ -49,8 +49,14 @@ public:
     }
 
     void bind() override {
+        assert(texture);
+        // The texture may have been given a new size since it was made: make it and its framebuffer again
+        // at that size, as the Metal, Vulkan and WebGPU offscreen textures do.
+        if (framebuffer && framebuffer->size != texture->getSize()) {
+            framebuffer.reset();
+        }
         if (!framebuffer) {
-            assert(texture);
+            size = texture->getSize();
             texture->create();
             if (stencil) {
                 // Combined depth/stencil, as maplibre-gl-js attaches to its render-to-texture
@@ -86,7 +92,7 @@ public:
 
 private:
     gl::Context& context;
-    const Size size;
+    Size size;
     gfx::Texture2DPtr texture;
     const gfx::TextureChannelDataType type;
     bool mipmapped = false;

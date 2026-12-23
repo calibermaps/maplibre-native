@@ -177,6 +177,19 @@ public class HeatmapLayerTest extends BaseLayerTest {
 
   @Test
   @UiThreadTest
+  public void testHeatmapGeometryModeAsConstant() {
+    Timber.i("heatmap-geometry-mode");
+    assertNotNull(layer);
+    assertNull(layer.getHeatmapGeometryMode().getValue());
+
+    // Set and Get
+    String propertyValue = HEATMAP_GEOMETRY_MODE_POINT;
+    layer.setProperties(heatmapGeometryMode(propertyValue));
+    assertEquals(layer.getHeatmapGeometryMode().getValue(), propertyValue);
+  }
+
+  @Test
+  @UiThreadTest
   public void testHeatmapRadiusTransition() {
     Timber.i("heatmap-radiusTransitionOptions");
     assertNotNull(layer);

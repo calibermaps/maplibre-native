@@ -5,6 +5,9 @@
 ### ✨ New features
 
 - *...Add new stuff here...*
+- [core] Add the `heatmap-geometry-mode` layout property, which spreads heatmap lines along their length and polygons over their area or along their outline, instead of only at their vertices ([#5243](https://github.com/maplibre/maplibre-native/issues/5243)).
+- [core] Heatmap layers answer feature queries, as in GL JS: a point within the radius of a vertex, and with `heatmap-geometry-mode` a line or polygon outline within the radius, or anywhere inside a polygon ([#5243](https://github.com/maplibre/maplibre-native/issues/5243)).
+- [core] `heatmap-geometry-mode`, which the style spec makes a constant, accepts no expressions or functions ([#5243](https://github.com/maplibre/maplibre-native/issues/5243)).
 - [core] Add support for colorizing SDF fill patterns with `fill-color` ([#4526](https://github.com/maplibre/maplibre-native/issues/4526)).
 - [core] Add support for the [`global-state`](https://maplibre.org/maplibre-style-spec/expressions/#global-state) expression and the root [`state`](https://maplibre.org/maplibre-style-spec/root/#state) style property in filters, layout properties, and paint properties, including the runtime API `style::Style::setGlobalStateProperty` / `style::Style::getGlobalState`. Calls to `setGlobalStateProperty` before the style has loaded are rejected, matching MapLibre GL JS ([#3302](https://github.com/maplibre/maplibre-native/issues/3302)).
 - [core] Add `style::Style::isLoaded` to report whether style JSON has finished loading and parsing without waiting for source or sprite resources ([#3302](https://github.com/maplibre/maplibre-native/issues/3302)).
@@ -35,6 +38,11 @@
 ### 🐞 Bug fixes
 
 - *...Add new stuff here...*
+- [core] Apply feature state to heatmap layers, so a `heatmap-weight` or `heatmap-radius` that reads `feature-state` updates.
+- [core] Leave out a heatmap tile while its parent is drawn in its place, so part of the map is no longer counted twice while tiles load.
+- [core] Remove a heatmap layer's offscreen textures when the layer is removed, which used to stay with the renderer ([#2210](https://github.com/maplibre/maplibre-native/issues/2210)).
+- [OpenGL] Make an offscreen texture again at its new size when it is resized, so a heatmap no longer draws into part of a texture of the old size after the map or its pixel ratio changes.
+- [WebGPU] Recreate a texture when its size changes, so an offscreen render target drawn after a resize no longer fails validation.
 - [core] Apply feature state to a tile once, then only its changes, instead of re-applying the whole stored state to every rendered tile on every frame.
 - [core] Stop custom geometry tile callbacks before cancelled tiles are released on a worker thread.
 - [core] Fix rendered-feature queries near the final endpoint of an offset line.

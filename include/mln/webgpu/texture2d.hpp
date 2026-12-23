@@ -53,6 +53,9 @@ public:
     const SamplerState& getSamplerState() const noexcept { return samplerState; }
 
 protected:
+    // Releases the texture and its view, which create() then makes again.
+    void releaseTexture() noexcept;
+
     Context& context;
     WGPUTexture texture = nullptr;
     WGPUTextureView textureView = nullptr;
