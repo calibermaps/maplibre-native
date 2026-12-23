@@ -433,5 +433,85 @@ fn main(in: FragmentInput) -> @location(0) vec4<f32> {
 )";
 };
 
+template <>
+struct ShaderSource<BuiltIn::HeatmapScaleShader, gfx::Backend::Type::WebGPU> {
+    static constexpr const char* name = "HeatmapScaleShader";
+    static const std::array<AttributeInfo, 1> attributes;
+    static constexpr std::array<AttributeInfo, 0> instanceAttributes{};
+    static const std::array<TextureInfo, 1> textures;
+
+    static constexpr auto vertex = R"(
+struct VertexInput {
+    @location(0) position: vec2<i32>,
+};
+
+struct VertexOutput {
+    @builtin(position) position: vec4<f32>,
+    @location(0) pos: vec2<f32>,
+    @location(1) tile_units_per_pixel: f32,
+};
+
+struct HeatmapDrawableUBO {
+    matrix: mat4x4<f32>,
+    extrude_scale: f32,
+    weight_t: f32,
+    radius_t: f32,
+    depth_enabled: f32,
+    dem_coords: vec4<f32>,
+    dem_unpack: vec4<f32>,
+    dem_dim: f32,
+    dem_exaggeration: f32,
+    dem_enabled: f32,
+    units_to_pixels_y: f32,
+};
+
+struct GlobalIndexUBO {
+    value: u32,
+    pad: vec3<u32>,
+};
+
+@group(0) @binding(1) var<uniform> globalIndex: GlobalIndexUBO;
+@group(0) @binding(2) var<storage, read> drawableVector: array<HeatmapDrawableUBO>;
+@group(1) @binding(0) var dem_sampler: sampler;
+@group(1) @binding(1) var dem_texture: texture_2d<f32>;
+
+// Projects the tile's ground as the fill shader projects polygons, onto 3D terrain where it is on, and
+// carries its tile coordinates and how many tile units a pixel of ground is, as GL JS does. The quads
+// past the north and south edges of the world have no terrain.
+@vertex
+fn main(in: VertexInput) -> VertexOutput {
+    var out: VertexOutput;
+    let drawable = drawableVector[globalIndex.value];
+    let pos = vec2<f32>(f32(in.position.x), f32(in.position.y));
+    var elevation = 0.0;
+    if (pos.y >= 0.0 && pos.y <= 8192.0) {
+        elevation = get_elevation(pos, dem_texture, dem_sampler, drawable.dem_coords, drawable.dem_unpack, drawable.dem_dim, drawable.dem_exaggeration, drawable.dem_enabled);
+    }
+    out.position = drawable.matrix * vec4<f32>(pos, elevation, 1.0);
+    out.pos = pos;
+    out.tile_units_per_pixel = drawable.extrude_scale;
+    return out;
+}
+)";
+
+    static constexpr auto fragment = R"(
+struct FragmentInput {
+    @location(0) pos: vec2<f32>,
+    @location(1) tile_units_per_pixel: f32,
+};
+
+// How many texels of this texture a pixel of ground spans here, across the screen in r and down it in
+// g: the spread, along each screen axis, of a circle on the ground one pixel across.
+@fragment
+fn main(in: FragmentInput) -> @location(0) vec4<f32> {
+    let across = dpdx(in.pos);
+    let down = dpdy(in.pos);
+    let area = abs(across.x * down.y - across.y * down.x);
+    let scale = in.tile_units_per_pixel / max(area, 1e-20);
+    return vec4<f32>(scale * length(down), scale * length(across), 0.0, 1.0);
+}
+)";
+};
+
 } // namespace shaders
 } // namespace mln
