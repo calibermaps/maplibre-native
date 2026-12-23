@@ -18,7 +18,8 @@ using HeatmapBlurShaderSource = ShaderSource<BuiltIn::HeatmapBlurShader, gfx::Ba
 const std::array<AttributeInfo, 1> HeatmapBlurShaderSource::attributes = {
     AttributeInfo{5, gfx::AttributeDataType::Short2, idHeatmapPosVertexAttribute},
 };
-const std::array<TextureInfo, 1> HeatmapBlurShaderSource::textures = {TextureInfo{0, idHeatmapImageTexture}};
+const std::array<TextureInfo, 2> HeatmapBlurShaderSource::textures = {TextureInfo{0, idHeatmapImageTexture},
+                                                                      TextureInfo{2, idHeatmapScaleTexture}};
 
 } // namespace shaders
 } // namespace mln
