@@ -38,9 +38,15 @@ public:
         if (!framebuffer) {
             size = texture->getSize();
             texture->create();
-            framebuffer = context.createFramebuffer(*texture);
+            // Where the device can draw into the texture with several samples itself, it needs no other buffer.
             if (samples > 1) {
-                multisampled = context.createMultisampledFramebuffer(size, type, samples);
+                framebuffer = context.createMultisampledToTextureFramebuffer(*texture, type, samples);
+            }
+            if (!framebuffer) {
+                framebuffer = context.createFramebuffer(*texture);
+                if (samples > 1) {
+                    multisampled = context.createMultisampledFramebuffer(size, type, samples);
+                }
             }
         }
         // Draw into the multisampled framebuffer, if there is one, and average it into the texture on `swap`.

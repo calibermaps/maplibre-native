@@ -200,6 +200,9 @@ void Context::initializeExtensions(const std::function<gl::ProcAddress(const cha
             debugging = std::make_unique<extension::Debugging>(fn);
         }
 
+        framebufferTexture2DMultisample.emplace(
+            fn({{"GL_EXT_multisampled_render_to_texture", "glFramebufferTexture2DMultisampleEXT"}}));
+
 // Currently GL timestamp queries are only used when Tracy profiling is enabled
 #ifdef MLN_TRACY_ENABLE
         extension::loadTimeStampQueryExtension(fn);
@@ -458,15 +461,17 @@ Framebuffer Context::createFramebuffer(const gfx::Renderbuffer<gfx::Renderbuffer
     return {.size = color.getSize(), .framebuffer = std::move(fbo)};
 }
 
-std::optional<MultisampledFramebuffer> Context::createMultisampledFramebuffer(const Size size,
-                                                                              const gfx::TextureChannelDataType type,
-                                                                              const uint32_t maxSamples) {
-    MLN_TRACE_FUNC();
+namespace {
 
-    const platform::GLenum format = type == gfx::TextureChannelDataType::UnsignedByte
-                                        ? GL_RGBA8
-                                        : Enum<gfx::TexturePixelType>::sizedFor(gfx::TexturePixelType::RGBA, type);
+// The sized format of an RGBA texture or renderbuffer of `type`.
+platform::GLenum rgbaFormat(const gfx::TextureChannelDataType type) {
+    return type == gfx::TextureChannelDataType::UnsignedByte
+               ? GL_RGBA8
+               : Enum<gfx::TexturePixelType>::sizedFor(gfx::TexturePixelType::RGBA, type);
+}
 
+// The most samples to each pixel, up to `maxSamples`, that the device draws `format` with, as GL JS takes it.
+platform::GLint supportedSamples(const platform::GLenum format, const uint32_t maxSamples) {
     platform::GLint countOfCounts = 0;
     MBGL_CHECK_ERROR(glGetInternalformativ(GL_RENDERBUFFER, format, GL_NUM_SAMPLE_COUNTS, 1, &countOfCounts));
     std::vector<platform::GLint> counts(static_cast<std::size_t>(std::max(countOfCounts, 0)));
@@ -479,6 +484,18 @@ std::optional<MultisampledFramebuffer> Context::createMultisampledFramebuffer(co
             samples = std::max(samples, count);
         }
     }
+    return samples;
+}
+
+} // namespace
+
+std::optional<MultisampledFramebuffer> Context::createMultisampledFramebuffer(const Size size,
+                                                                              const gfx::TextureChannelDataType type,
+                                                                              const uint32_t maxSamples) {
+    MLN_TRACE_FUNC();
+
+    const platform::GLenum format = rgbaFormat(type);
+    const platform::GLint samples = supportedSamples(format, maxSamples);
     if (samples < 2) {
         return std::nullopt;
     }
@@ -519,6 +536,36 @@ void Context::resolveFramebuffer(const MultisampledFramebuffer& source, const Fr
                                        GL_NEAREST));
     // Read from the target again, as `bindFramebuffer` expects.
     MBGL_CHECK_ERROR(glBindFramebuffer(GL_READ_FRAMEBUFFER, target.framebuffer));
+}
+
+std::optional<Framebuffer> Context::createMultisampledToTextureFramebuffer(const gfx::Texture2D& color,
+                                                                           const gfx::TextureChannelDataType type,
+                                                                           const uint32_t maxSamples) {
+    MLN_TRACE_FUNC();
+
+    if (!framebufferTexture2DMultisample || !*framebufferTexture2DMultisample) {
+        return std::nullopt;
+    }
+    const platform::GLint samples = supportedSamples(rgbaFormat(type), maxSamples);
+    if (samples < 2) {
+        return std::nullopt;
+    }
+
+    auto fbo = createFramebuffer();
+    bindFramebuffer = fbo;
+    // A device that turns the attachment down raises an error, which falls back to a renderbuffer, as an
+    // incomplete framebuffer does.
+    (*framebufferTexture2DMultisample)(GL_FRAMEBUFFER,
+                                       GL_COLOR_ATTACHMENT0,
+                                       GL_TEXTURE_2D,
+                                       static_cast<const gl::Texture2D&>(color).getTextureID(),
+                                       0,
+                                       samples);
+    if (platform::glGetError() != GL_NO_ERROR ||
+        MBGL_CHECK_ERROR(glCheckFramebufferStatus(GL_FRAMEBUFFER)) != GL_FRAMEBUFFER_COMPLETE) {
+        return std::nullopt;
+    }
+    return Framebuffer{.size = color.getSize(), .framebuffer = std::move(fbo)};
 }
 
 std::unique_ptr<gfx::OffscreenTexture> Context::createOffscreenTexture(const Size size,
