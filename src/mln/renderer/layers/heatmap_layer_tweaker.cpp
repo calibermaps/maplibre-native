@@ -65,12 +65,8 @@ void HeatmapLayerTweaker::execute(LayerGroupBase& layerGroup, const PaintParamet
 
         const UnwrappedTileID tileID = drawable.getTileID()->toUnwrapped();
 
+        // The ground drawn into the ground scale texture has no binders, and no properties.
         auto* binders = static_cast<HeatmapBinders*>(drawable.getBinders());
-        const auto* tile = drawable.getRenderTile();
-        if (!binders || !tile) {
-            assert(false);
-            return;
-        }
 
         constexpr bool nearClipped = false;
         constexpr bool inViewportPixelUnits = false;
@@ -93,8 +89,8 @@ void HeatmapLayerTweaker::execute(LayerGroupBase& layerGroup, const PaintParamet
             .extrude_scale = tileID.pixelsToTileUnits(1.0f, zoom) /
                              (drawable.getName() == "heatmap" ? 1.0f : pixelScale),
 
-            .weight_t = std::get<0>(binders->get<HeatmapWeight>()->interpolationFactor(zoom)),
-            .radius_t = std::get<0>(binders->get<HeatmapRadius>()->interpolationFactor(zoom)),
+            .weight_t = binders ? std::get<0>(binders->get<HeatmapWeight>()->interpolationFactor(zoom)) : 0.0f,
+            .radius_t = binders ? std::get<0>(binders->get<HeatmapRadius>()->interpolationFactor(zoom)) : 0.0f,
             .globe_extrude_scale = globeExtrudeScale(tileID, zoom, latitudeScale)
         };
 #if MLN_UBO_CONSOLIDATION
