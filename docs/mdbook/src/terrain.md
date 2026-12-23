@@ -111,50 +111,6 @@ It has no effect when terrain is off, when the map is not continuous, or when th
 
 Do not turn it on with the ambient cache size set to 0: tiles fetched ahead would be downloaded again for the view.
 
-### Tune it
-
-The defaults suit most maps. To try other values, set the `MLN_TILE_WARMING` environment variable before the app starts, as a comma-separated list. It is read once.
-
-| Name | Default | Meaning |
-| :--- | :------ | :------ |
-| `lookahead` | `0` | Seconds of camera motion to look ahead. `0` picks the time from the last round trips. |
-| `inflight` | `12` | Most requests ahead on their way at once. |
-| `maxpitch` | `90` | Above this pitch, in degrees, nothing is asked for. |
-| `handover` | `2` | Seconds a view tile waits for its request ahead before it asks for itself. |
-| `vector` | `0` | `1` also fetches vector tiles ahead. |
-| `holdback` | `0` | `1` holds back a new view tile that the camera is about to leave. |
-
-```
-MLN_TILE_WARMING=lookahead=1.2,inflight=8,maxpitch=75
-```
-
-### Read the stats
-
-Set `MLN_TILE_WARMING_LOG` to a file path and the map adds one line to it every second while it renders. The counts start when the process starts and only grow, so subtract two lines to measure a stretch.
-
-```
-1764931200.512 on=1 missRaster=3.1 missDem=1.2 missOther=0.0 nearRaster=0.9 nearDem=0.4 nearOther=0.0 made=41 answered=39 letGo=2 waitedOut=0 used=33 inFlight=2 viewPending=1 roundTrip=0.412
-```
-
-| Field | Meaning |
-| :---- | :------ |
-| `on` | `1` when fetching ahead is on |
-| `missRaster`, `missDem`, `missOther` | Tile-seconds that tiles the view wants had no data yet, so a blurry parent tile or a hole was drawn instead. Counted for raster sources, the terrain's elevation source and the rest. One tile missing for two seconds is two. |
-| `nearRaster`, `nearDem`, `nearOther` | The same for the twelve tiles nearest the camera |
-| `made` | Requests ahead made |
-| `answered` | Requests ahead that got a response |
-| `letGo` | Requests ahead canceled because the camera turned away or jumped |
-| `waitedOut` | Requests ahead a view tile stopped waiting for |
-| `used` | Tiles fetched ahead that the view then came to |
-| `inFlight`, `viewPending` | Requests ahead on their way now, and view tiles waiting for data now |
-| `roundTrip` | Seconds a request ahead has lately taken |
-
-Compare a run with fetching ahead off and on over the same path. Lower `miss` numbers are better. A `used` close to `made` means the prediction is good, and a large `letGo` means the camera changes direction often.
-
-### Measure it
-
-`scripts/terrain-fetch-ahead-bench` runs scripted camera paths over public elevation tiles, with the setting off and on in turns. Its README has the steps.
-
 ## Try it
 
 The Android test app has five "3D Terrain" activities in its Style section. They use [Mapterhorn](https://mapterhorn.com/data-access/) elevation tiles, which cover the world. The demo tiles at `demotiles.maplibre.org` cover a small area around Innsbruck only.

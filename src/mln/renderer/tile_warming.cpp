@@ -6,41 +6,11 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
-#include <cstdlib>
-#include <fstream>
-#include <iomanip>
 #include <numbers>
-#include <sstream>
-#include <string>
 
 namespace mln {
 
 namespace {
-
-TileWarmingOptions optionsFromEnvironment() {
-    TileWarmingOptions options;
-    // Read once, before any other thread of the map is up
-    // NOLINTNEXTLINE(concurrency-mt-unsafe)
-    const char* value = std::getenv("MLN_TILE_WARMING");
-    if (!value || !*value) {
-        return options;
-    }
-    std::stringstream list(value);
-    std::string item;
-    while (std::getline(list, item, ',')) {
-        const auto equals = item.find('=');
-        if (equals == std::string::npos) continue;
-        const std::string key = item.substr(0, equals);
-        const double number = std::strtod(item.c_str() + equals + 1, nullptr);
-        if (key == "lookahead") options.lookAheadSeconds = number;
-        if (key == "inflight") options.maxInFlight = static_cast<std::size_t>(std::max(0.0, number));
-        if (key == "maxpitch") options.maxPitchDegrees = number;
-        if (key == "handover") options.handOverSeconds = number;
-        if (key == "vector") options.vectorSources = number != 0;
-        if (key == "holdback") options.holdBackLeaving = number != 0;
-    }
-    return options;
-}
 
 // Rates settle over about this long, so one uneven frame does not swing the prediction.
 constexpr double smoothingSeconds = 0.15;
@@ -65,47 +35,8 @@ double pixels(const TransformState& state, double latitude, double dLatitude, do
 
 } // namespace
 
-namespace {
-
-const char* statsLogPath() {
-    // NOLINTNEXTLINE(concurrency-mt-unsafe)
-    static const char* path = std::getenv("MLN_TILE_WARMING_LOG");
-    return path && *path ? path : nullptr;
-}
-
-} // namespace
-
-TileWarmingStats& tileWarmingStats() {
-    static TileWarmingStats stats = [] {
-        TileWarmingStats initial;
-        initial.enabled = statsLogPath() != nullptr;
-        return initial;
-    }();
-    return stats;
-}
-
-void logTileWarmingStats(const TileWarmingShared& shared, const bool fetchingAhead) {
-    const char* path = statsLogPath();
-    if (!path) return;
-    static std::chrono::steady_clock::time_point written;
-    const auto now = std::chrono::steady_clock::now();
-    if (now - written < std::chrono::seconds(1)) return;
-    written = now;
-    std::ofstream file(path, std::ios::app);
-    if (!file) return;
-    const TileWarmingStats& stats = tileWarmingStats();
-    const double wallClock = std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
-    file << std::fixed << std::setprecision(3) << wallClock << " on=" << (fetchingAhead ? 1 : 0)
-         << " missRaster=" << stats.missingTileSeconds[0] << " missDem=" << stats.missingTileSeconds[1]
-         << " missOther=" << stats.missingTileSeconds[2] << " nearRaster=" << stats.missingNearTileSeconds[0]
-         << " nearDem=" << stats.missingNearTileSeconds[1] << " nearOther=" << stats.missingNearTileSeconds[2]
-         << " made=" << stats.aheadMade << " answered=" << stats.aheadAnswered << " letGo=" << stats.aheadLetGo
-         << " waitedOut=" << stats.aheadWaitedOut << " used=" << stats.aheadUsed << " inFlight=" << shared.inFlight
-         << " viewPending=" << shared.viewPending << " roundTrip=" << shared.roundTripSeconds << '\n';
-}
-
 TileWarmingOptions& tileWarmingOptions() {
-    static TileWarmingOptions options = optionsFromEnvironment();
+    static TileWarmingOptions options;
     return options;
 }
 

@@ -16,9 +16,7 @@ namespace mln {
 /// (Map::setTerrainFetchAhead). A tile fetched ahead is not decoded or held: its response goes
 /// to the file source's cache, and the view's tile reads it from there when the camera arrives.
 ///
-/// How it is done, for measurements. The defaults can be changed for a run with the
-/// MLN_TILE_WARMING environment variable, read once: a comma-separated list such as
-/// "lookahead=1.0,inflight=4,maxpitch=75,handover=2,vector=0". A test sets the fields directly.
+/// A test sets the fields directly.
 struct TileWarmingOptions {
     /// How far ahead of the camera, in seconds of its present motion, tiles are asked for.
     double lookAheadSeconds = 0.0;
@@ -42,27 +40,6 @@ struct TileWarmingOptions {
 
 TileWarmingOptions& tileWarmingOptions();
 
-/// For measurements: how long the tiles of the view were missing under terrain, summed over
-/// tiles, for raster sources [0], the terrain's elevation source [1] and every other source [2].
-/// One set for the process, written only while `enabled` and without a lock: for a run with one
-/// map. `enabled` is set before the map is made (a test, or MLN_TILE_WARMING_LOG).
-struct TileWarmingStats {
-    bool enabled = false;
-    std::array<double, 3> missingTileSeconds{{0.0, 0.0, 0.0}};
-    /// The same over only the twelve tiles nearest the camera
-    std::array<double, 3> missingNearTileSeconds{{0.0, 0.0, 0.0}};
-    /// Requests ahead of the view: made, answered, let go because the camera turned away or
-    /// jumped, let go because a tile of the view had waited on one long enough, and tiles
-    /// fetched ahead that the view then came to.
-    std::size_t aheadMade = 0;
-    std::size_t aheadAnswered = 0;
-    std::size_t aheadLetGo = 0;
-    std::size_t aheadWaitedOut = 0;
-    std::size_t aheadUsed = 0;
-};
-
-TileWarmingStats& tileWarmingStats();
-
 /// What the sources share
 struct TileWarmingShared {
     /// Requests ahead of the view on their way, over every source
@@ -74,10 +51,6 @@ struct TileWarmingShared {
     /// This frame, a tile of the view waits on a request ahead or is held back
     bool viewWaiting = false;
 };
-
-/// For measurements in an app: with the MLN_TILE_WARMING_LOG environment variable set to a file
-/// path, TileWarmingStats are kept and a line of them is added to that file once a second.
-void logTileWarmingStats(const TileWarmingShared&, bool fetchingAhead);
 
 /// One frame's worth of TileWarmingOptions for the sources.
 struct TileWarmingFrame {

@@ -408,34 +408,6 @@ void TilePyramid::update(const std::vector<Immutable<style::LayerProperties>>& l
         viewPending = viewPendingNow;
     }
 
-    if (TileWarmingStats& stats = tileWarmingStats();
-        stats.enabled && (parameters.meshTiles || parameters.coverTileLimit > 0)) {
-        const auto now = Clock::now();
-        if (statsUpdated && !idealTiles.empty()) {
-            const double dt = std::min(0.25, std::chrono::duration<double>(now - *statsUpdated).count());
-            std::vector<std::pair<double, bool>> byDistance;
-            size_t missing = 0;
-            for (const auto& id : idealTiles) {
-                const Tile* tile = getTileFn(id);
-                const bool isMissing = !tile || !tile->isRenderable();
-                const double scale = static_cast<double>(1u << id.canonical.z);
-                const double dx = (id.canonical.x + 0.5) / scale + id.wrap - parameters.coverTileLimitOrigin[0];
-                const double dy = (id.canonical.y + 0.5) / scale - parameters.coverTileLimitOrigin[1];
-                byDistance.emplace_back(dx * dx + dy * dy, isMissing);
-                if (isMissing) ++missing;
-            }
-            std::sort(byDistance.begin(), byDistance.end());
-            size_t missingNear = 0;
-            for (size_t i = 0; i < std::min<size_t>(12, byDistance.size()); ++i) {
-                if (byDistance[i].second) ++missingNear;
-            }
-            const size_t kind = type == SourceType::RasterDEM ? 1 : type == SourceType::Raster ? 0 : 2;
-            stats.missingTileSeconds[kind] += static_cast<double>(missing) * dt;
-            stats.missingNearTileSeconds[kind] += static_cast<double>(missingNear) * dt;
-        }
-        statsUpdated = now;
-    }
-
     for (auto previouslyRenderedTile : previouslyRenderedTiles) {
         Tile& tile = previouslyRenderedTile.second;
         tile.markRenderedPreviously();
@@ -508,22 +480,12 @@ void TilePyramid::update(const std::vector<Immutable<style::LayerProperties>>& l
     cache.deferPendingReleases();
 }
 
-namespace {
-
-// TileWarmingStats is one set of counts for the process: it is written only in a measurement run
-void countAhead(std::size_t TileWarmingStats::* count, const std::size_t by = 1) {
-    if (TileWarmingStats& stats = tileWarmingStats(); stats.enabled) stats.*count += by;
-}
-
-} // namespace
-
 void TilePyramid::cancelWarming(const bool keepViewCount) {
     if (warmingShared) {
         warmingShared->inFlight -= std::min(warmingShared->inFlight, warming.size());
         if (!keepViewCount) warmingShared->viewPending -= std::min(warmingShared->viewPending, viewPending);
     }
     if (!keepViewCount) viewPending = 0;
-    countAhead(&TileWarmingStats::aheadLetGo, warming.size());
     warming.clear();
     cameraHeading = false;
     aheadIDs.clear();
@@ -537,7 +499,6 @@ void TilePyramid::onWarmed(const CanonicalTileID& id, const Response&) {
     const auto finished = std::move(it->second.request);
     const double took = std::chrono::duration<double>(Clock::now() - it->second.started).count();
     warming.erase(it);
-    countAhead(&TileWarmingStats::aheadAnswered);
     if (warmingShared) {
         if (warmingShared->inFlight > 0) --warmingShared->inFlight;
         warmingShared->roundTripSeconds += 0.25 * (took - warmingShared->roundTripSeconds);
@@ -549,7 +510,6 @@ void TilePyramid::onWarmed(const CanonicalTileID& id, const Response&) {
         warmedOrder.push_back(id);
         if (warmedOrder.size() > remembered) {
             warmed.erase(warmedOrder.front());
-            warmedUsed.erase(warmedOrder.front());
             warmedOrder.pop_front();
         }
     }
@@ -642,9 +602,6 @@ void TilePyramid::updateWarming(const TileParameters& parameters,
     std::set<CanonicalTileID> viewIDs;
     for (const auto& id : idealTiles) {
         viewIDs.insert(id.canonical);
-        if (warmed.contains(id.canonical) && warmedUsed.insert(id.canonical).second) {
-            countAhead(&TileWarmingStats::aheadUsed);
-        }
     }
 
     // Held back: the tiles of the view that are new to it and not where the camera is heading.
@@ -669,14 +626,12 @@ void TilePyramid::updateWarming(const TileParameters& parameters,
         if (frame->jumped) {
             it = warming.erase(it);
             if (warmingShared->inFlight > 0) --warmingShared->inFlight;
-            countAhead(&TileWarmingStats::aheadLetGo);
             continue;
         }
         const bool inView = viewIDs.contains(it->first);
         const bool waitedOut = inView && std::chrono::duration<double>(Clock::now() - it->second.started) >= handOver;
         const bool turnedAway = !inView && frame->state && !aheadIDs.contains(it->first);
         if (waitedOut || turnedAway) {
-            countAhead(waitedOut ? &TileWarmingStats::aheadWaitedOut : &TileWarmingStats::aheadLetGo);
             it = warming.erase(it);
             if (warmingShared->inFlight > 0) --warmingShared->inFlight;
         } else {
@@ -726,7 +681,6 @@ void TilePyramid::updateWarming(const TileParameters& parameters,
         Warming& entry = warming[canonical];
         entry.started = Clock::now();
         ++warmingShared->inFlight;
-        countAhead(&TileWarmingStats::aheadMade);
         --room;
         entry.request = parameters.fileSource->request(
             resource, [this, canonical](const Response& response) { onWarmed(canonical, response); });
@@ -873,7 +827,6 @@ void TilePyramid::clearAll() {
     cancelWarming(/*keepViewCount*/ false);
     warmed.clear();
     warmedOrder.clear();
-    warmedUsed.clear();
     warmedInView.clear();
     fadingTiles = false;
     tiles.clear();

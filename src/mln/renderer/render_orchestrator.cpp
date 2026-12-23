@@ -404,7 +404,6 @@ std::unique_ptr<RenderTree> RenderOrchestrator::createRenderTree(
         }
         tileParameters.warming = &warmingFrame;
     }
-    if (terrainEnabled) logTileWarmingStats(*tileWarmingShared, warmingOn);
 
     // The ground under the camera's eye has to be known to keep the eye above it
     // (Renderer::Impl::render), and its DEM tile lies outside the view's cover as often as not.

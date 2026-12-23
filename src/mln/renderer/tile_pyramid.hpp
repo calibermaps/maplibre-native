@@ -114,8 +114,6 @@ private:
     // The last tiles asked for ahead, so none is asked for twice in a row
     std::set<CanonicalTileID> warmed;
     std::deque<CanonicalTileID> warmedOrder;
-    /// Those of `warmed` the view has since come to (counted once, for TileWarmingStats)
-    std::set<CanonicalTileID> warmedUsed;
     // Tiles of the view whose request ahead arrived while they waited for it: made again at the
     // next update, so that they read the cache
     std::set<CanonicalTileID> warmedInView;
@@ -125,7 +123,6 @@ private:
     std::set<CanonicalTileID> aheadIDs;
     // Tiles that came into view on their way out of it, not asked for (holdBackLeaving)
     std::set<CanonicalTileID> heldBack;
-    std::optional<TimePoint> statsUpdated;
     // Tiles of the view waiting for their data at the last update, as counted into warmingShared
     std::size_t viewPending = 0;
 
