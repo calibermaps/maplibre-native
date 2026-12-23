@@ -107,7 +107,7 @@ How it works:
 - It asks for nothing outside a source's `bounds`.
 - A request ahead is canceled when the camera turns away from it or jumps. A view tile that waits for a request ahead for more than two seconds asks for itself.
 
-It has no effect when terrain is off, when the map is not continuous, or when the file source has no cache. Vector sources are left alone by default.
+It has no effect when terrain is off, when the map is not continuous, or when the file source has no cache. Vector sources are left alone.
 
 Do not turn it on with the ambient cache size set to 0: tiles fetched ahead would be downloaded again for the view.
 

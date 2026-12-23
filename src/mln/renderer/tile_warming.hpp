@@ -28,8 +28,6 @@ struct TileWarmingOptions {
     /// A tile that comes into view while its request ahead is still on its way waits for that
     /// request this long before it asks again for itself. 0 = it asks for itself at once.
     double handOverSeconds = 2.0;
-    /// Vector sources too; off, only raster and elevation sources.
-    bool vectorSources = false;
     /// 0 for lookAheadSeconds = as long as a request ahead has lately taken, and a little more.
     static constexpr double shortestLookAhead = 0.6;
     static constexpr double longestLookAhead = 2.5;
