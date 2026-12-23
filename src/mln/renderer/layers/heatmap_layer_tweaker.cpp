@@ -54,6 +54,10 @@ void HeatmapLayerTweaker::execute(LayerGroupBase& layerGroup, const PaintParamet
 #endif
 
     const double latitudeScale = parameters.state.getProjection().circleRadiusCorrection(parameters.state);
+    // Line kernels spread over pixels of ground, which on the globe GL JS measures at the latitude of the map's
+    // center: it divides their tile units per pixel by the projection's pixel scale. Point kernels take their
+    // scale on the globe from globe_extrude_scale instead.
+    const auto pixelScale = static_cast<float>(parameters.state.getProjection().pixelScale(parameters.state));
     visitLayerGroupDrawables(layerGroup, [&](gfx::Drawable& drawable) {
         if (!drawable.getTileID() || !checkTweakDrawable(drawable)) {
             return;
@@ -86,7 +90,8 @@ void HeatmapLayerTweaker::execute(LayerGroupBase& layerGroup, const PaintParamet
         const HeatmapDrawableUBO drawableUBO = {
 #endif
             .matrix = util::cast<float>(matrix),
-            .extrude_scale = tileID.pixelsToTileUnits(1.0f, zoom),
+            .extrude_scale = tileID.pixelsToTileUnits(1.0f, zoom) /
+                             (drawable.getName() == "heatmap" ? 1.0f : pixelScale),
 
             .weight_t = std::get<0>(binders->get<HeatmapWeight>()->interpolationFactor(zoom)),
             .radius_t = std::get<0>(binders->get<HeatmapRadius>()->interpolationFactor(zoom)),
