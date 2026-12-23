@@ -110,7 +110,6 @@ void RendererBackend::initShaders(gfx::ShaderRegistry& shaders, const ProgramPar
                   shaders::BuiltIn::HeatmapFillShader,
                   shaders::BuiltIn::HeatmapTextureShader,
                   shaders::BuiltIn::HeatmapBlurShader,
-                  shaders::BuiltIn::HeatmapScaleShader,
                   shaders::BuiltIn::HillshadeShader,
                   shaders::BuiltIn::HillshadePrepareShader,
                   shaders::BuiltIn::ColorReliefShader,

@@ -88,7 +88,7 @@ struct ShaderSource<BuiltIn::HeatmapBlurShader, gfx::Backend::Type::WebGPU> {
     static constexpr const char* name = "HeatmapBlurShader";
     static const std::array<AttributeInfo, 1> attributes;
     static constexpr std::array<AttributeInfo, 0> instanceAttributes{};
-    static const std::array<TextureInfo, 2> textures;
+    static const std::array<TextureInfo, 1> textures;
 
     static constexpr auto vertex = R"(
 struct VertexInput {
@@ -98,6 +98,7 @@ struct VertexInput {
 struct VertexOutput {
     @builtin(position) position: vec4<f32>,
     @location(0) tex_coord: vec2<f32>,
+    @location(1) ndc: vec2<f32>,
 };
 
 @vertex
@@ -109,6 +110,7 @@ fn main(in: VertexInput) -> VertexOutput {
     let pos = vec2<f32>(f32(in.position.x), f32(in.position.y));
     out.position = vec4<f32>(pos * 2.0 - 1.0, 0.0, 1.0);
     out.tex_coord = vec2<f32>(pos.x, 1.0 - pos.y);
+    out.ndc = pos * 2.0 - 1.0;
 
     return out;
 }
@@ -118,6 +120,7 @@ fn main(in: VertexInput) -> VertexOutput {
 struct FragmentInput {
     @builtin(position) position: vec4<f32>,
     @location(0) tex_coord: vec2<f32>,
+    @location(1) ndc: vec2<f32>,
 };
 
 struct HeatmapBlurPropsUBO {
@@ -126,6 +129,10 @@ struct HeatmapBlurPropsUBO {
     pad1: f32,
     axis: vec2<f32>,
     ratio: vec2<f32>,
+    ground_to_clip: vec4<f32>,
+    ground_to_clip_w: vec2<f32>,
+    half_size: vec2<f32>,
+    clip_to_ground_w: vec4<f32>,
     image_share: vec2<f32>,
     screen_share: vec2<f32>,
 };
@@ -133,9 +140,6 @@ struct HeatmapBlurPropsUBO {
 @group(0) @binding(5) var<uniform> props: HeatmapBlurPropsUBO;
 @group(1) @binding(0) var texture_sampler: sampler;
 @group(1) @binding(1) var image_texture: texture_2d<f32>;
-// How many of its own texels a pixel of ground spans, across the screen in r and down it in g.
-@group(1) @binding(2) var scale_sampler: sampler;
-@group(1) @binding(3) var scale_texture: texture_2d<f32>;
 
 // The mean of the image over the footprint of this texel, props.ratio texels of the image on each
 // side, with each texel of the image weighted by how much of it the footprint covers. Each texel is
@@ -160,6 +164,19 @@ fn area(frag_coord: vec2<f32>) -> f32 {
     return sum / (props.ratio.x * props.ratio.y);
 }
 
+// How many screen pixels a pixel of ground spans here, across the screen in x and down it in y: the
+// spread, along each screen axis, of a circle on the ground one pixel across. Off the ground, past
+// the horizon, it is 0.
+fn groundScale(ndc: vec2<f32>) -> vec2<f32> {
+    let inverse_w = dot(props.clip_to_ground_w.xyz, vec3<f32>(ndc, 1.0));
+    if (inverse_w <= 0.0) {
+        return vec2<f32>(0.0, 0.0);
+    }
+    let across = (props.ground_to_clip.xy - ndc.x * props.ground_to_clip_w) * inverse_w * props.half_size.x;
+    let down = (props.ground_to_clip.zw - ndc.y * props.ground_to_clip_w) * inverse_w * props.half_size.y;
+    return vec2<f32>(length(across), length(down));
+}
+
 @fragment
 fn main(in: FragmentInput) -> @location(0) vec4<f32> {
     if (props.ratio.x > 0.0) {
@@ -167,10 +184,10 @@ fn main(in: FragmentInput) -> @location(0) vec4<f32> {
     }
 
     // Where the pixel is in the texture that is read, and on the screen. The textures have a margin
-    // around the screen, so past its edges the screen position runs on past 0 and 1; there the
+    // around the screen, so past its edges the screen position runs on past -1 and 1; there the
     // ground scale is taken to be the one at the nearest edge of the screen.
     let pos = (in.tex_coord - 0.5) * props.image_share + 0.5;
-    let screen_pos = clamp((in.tex_coord - 0.5) * props.screen_share + 0.5, vec2<f32>(0.0), vec2<f32>(1.0));
+    let ndc = clamp(in.ndc * props.screen_share, vec2<f32>(-1.0), vec2<f32>(1.0));
 
     // A copy, as for the quads that add each blur into the density texture.
     if (props.sigma <= 0.0) {
@@ -180,7 +197,7 @@ fn main(in: FragmentInput) -> @location(0) vec4<f32> {
     // The spread follows the ground: it is wider where a pixel of ground spans more of the screen.
     // Below 0.15 texels a neighbor's weight is under 1e-9, so a copy is exact, and the first tap's
     // weight can no longer round to 0 and make a pair's offset 0 / 0.
-    let sigma = props.sigma * dot(textureSampleLevel(scale_texture, scale_sampler, screen_pos, 0.0).rg, props.axis);
+    let sigma = props.sigma * dot(groundScale(ndc), props.axis);
     if (!(sigma >= 0.15)) { // also a spread that is not a number
         return vec4<f32>(textureSampleLevel(image_texture, texture_sampler, pos, 0.0).r, 1.0, 1.0, 1.0);
     }
