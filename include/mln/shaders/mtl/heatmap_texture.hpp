@@ -39,11 +39,15 @@ struct alignas(16) HeatmapBlurPropsUBO {
     /* 12 */ float pad1;
     /* 16 */ float2 axis;
     /* 24 */ float2 ratio;
-    /* 32 */ float2 image_share;
-    /* 40 */ float2 screen_share;
-    /* 48 */
+    /* 32 */ float4 ground_to_clip;
+    /* 48 */ float2 ground_to_clip_w;
+    /* 56 */ float2 half_size;
+    /* 64 */ float4 clip_to_ground_w;
+    /* 80 */ float2 image_share;
+    /* 88 */ float2 screen_share;
+    /* 96 */
 };
-static_assert(sizeof(HeatmapBlurPropsUBO) == 3 * 16, "wrong size");
+static_assert(sizeof(HeatmapBlurPropsUBO) == 6 * 16, "wrong size");
 
 )";
 
@@ -108,7 +112,7 @@ struct ShaderSource<BuiltIn::HeatmapBlurShader, gfx::Backend::Type::Metal> {
 
     static const std::array<AttributeInfo, 1> attributes;
     static constexpr std::array<AttributeInfo, 0> instanceAttributes{};
-    static const std::array<TextureInfo, 2> textures;
+    static const std::array<TextureInfo, 1> textures;
 
     static constexpr auto prelude = heatmapBlurShaderPrelude;
     static constexpr auto source = R"(
@@ -120,6 +124,7 @@ struct VertexStage {
 struct FragmentStage {
     float4 position [[position, invariant]];
     float2 pos;
+    float2 ndc;
 };
 
 FragmentStage vertex vertexMain(thread const VertexStage vertx [[stage_in]]) {
@@ -129,6 +134,7 @@ FragmentStage vertex vertexMain(thread const VertexStage vertx [[stage_in]]) {
     return {
         .position    = float4(pos * 2.0 - 1.0, 0, 1),
         .pos         = float2(pos.x, 1.0 - pos.y),
+        .ndc         = pos * 2.0 - 1.0,
     };
 }
 
@@ -152,21 +158,32 @@ float area(const float2 fragCoord, device const HeatmapBlurPropsUBO& props, text
     return sum / (props.ratio.x * props.ratio.y);
 }
 
+// How many screen pixels a pixel of ground spans here, across the screen in x and down it in y: the
+// spread, along each screen axis, of a circle on the ground one pixel across. Off the ground, past
+// the horizon, it is 0.
+float2 groundScale(const float2 ndc, device const HeatmapBlurPropsUBO& props) {
+    const float inverse_w = dot(props.clip_to_ground_w.xyz, float3(ndc, 1.0));
+    if (inverse_w <= 0.0) {
+        return float2(0.0);
+    }
+    const float2 across = (props.ground_to_clip.xy - ndc.x * props.ground_to_clip_w) * inverse_w * props.half_size.x;
+    const float2 down = (props.ground_to_clip.zw - ndc.y * props.ground_to_clip_w) * inverse_w * props.half_size.y;
+    return float2(length(across), length(down));
+}
+
 half4 fragment fragmentMain(FragmentStage in [[stage_in]],
                             device const HeatmapBlurPropsUBO& props [[buffer(idHeatmapBlurPropsUBO)]],
                             texture2d<float, access::sample> image [[texture(0)]],
-                            texture2d<float, access::sample> scale [[texture(1)]],
-                            sampler image_sampler [[sampler(0)]],
-                            sampler scale_sampler [[sampler(1)]]) {
+                            sampler image_sampler [[sampler(0)]]) {
     if (props.ratio.x > 0.0) {
         return half4(area(in.position.xy, props, image), 1.0, 1.0, 1.0);
     }
 
     // Where the pixel is in the texture that is read, and on the screen. The textures have a margin
-    // around the screen, so past its edges the screen position runs on past 0 and 1; there the
+    // around the screen, so past its edges the screen position runs on past -1 and 1; there the
     // ground scale is taken to be the one at the nearest edge of the screen.
     const float2 pos = (in.pos - 0.5) * props.image_share + 0.5;
-    const float2 screen_pos = clamp((in.pos - 0.5) * props.screen_share + 0.5, 0.0, 1.0);
+    const float2 ndc = clamp(in.ndc * props.screen_share, -1.0, 1.0);
 
     // A copy, as for the quads that add each blur into the density texture.
     if (props.sigma <= 0.0) {
@@ -176,7 +193,7 @@ half4 fragment fragmentMain(FragmentStage in [[stage_in]],
     // The spread follows the ground: it is wider where a pixel of ground spans more of the screen.
     // Below 0.15 texels a neighbor's weight is under 1e-9, so a copy is exact, and the first tap's
     // weight can no longer round to 0 and make a pair's offset 0 / 0.
-    const float sigma = props.sigma * dot(scale.sample(scale_sampler, screen_pos).rg, props.axis);
+    const float sigma = props.sigma * dot(groundScale(ndc, props), props.axis);
     if (!(sigma >= 0.15)) { // also a spread that is not a number
         return half4(image.sample(image_sampler, pos).r, 1.0, 1.0, 1.0);
     }

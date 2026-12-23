@@ -40,14 +40,5 @@ const std::array<TextureInfo, 1> HeatmapFillShaderSource::textures = {
     TextureInfo{2, idHeatmapDEMTexture},
 };
 
-using HeatmapScaleShaderSource = ShaderSource<BuiltIn::HeatmapScaleShader, gfx::Backend::Type::Vulkan>;
-
-const std::array<AttributeInfo, 1> HeatmapScaleShaderSource::attributes = {
-    AttributeInfo{0, gfx::AttributeDataType::Short2, idHeatmapPosVertexAttribute},
-};
-const std::array<TextureInfo, 1> HeatmapScaleShaderSource::textures = {
-    TextureInfo{2, idHeatmapDEMTexture},
-};
-
 } // namespace shaders
 } // namespace mln
