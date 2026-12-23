@@ -5,6 +5,7 @@
 #include <mln/mtl/texture2d.hpp>
 
 #include <Metal/Metal.hpp>
+#include <TargetConditionals.h>
 
 namespace mln {
 namespace mtl {
