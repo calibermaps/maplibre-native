@@ -637,9 +637,22 @@ void RenderTerrain::prepareSource(RenderOrchestrator& orchestrator) {
     }
 }
 
+void RenderTerrain::prepareDEMComposites(const std::vector<UnwrappedTileID>& tiles, gfx::Context& context) {
+    if (!isEnabled()) {
+        return;
+    }
+    for (const auto& tileID : tiles) {
+        getTerrainData(tileID, context);
+    }
+    drawingDEMFrame = true;
+}
+
 void RenderTerrain::beginDEMFrame() {
     ++demUpdateCounter;
     compositesMadeThisFrame = 0;
+    compositesPutOff = false;
+    compositesMadeWhileDrawing = false;
+    drawingDEMFrame = false;
 }
 
 void RenderTerrain::startDEMFrameForTesting(gfx::Context& context, std::vector<DEMPiece> tiles) {
@@ -1604,6 +1617,7 @@ RenderTerrain::DEMComposite* RenderTerrain::finerDEMTexture(const UnwrappedTileI
     }
     // A few a frame: the texture made earlier, if any, stands until a later frame makes it again
     if (compositesMadeThisFrame >= maxCompositesMadePerFrame) {
+        compositesPutOff = true;
         return made != demComposites.end() && made->second.texture ? &made->second : nullptr;
     }
     ++compositesMadeThisFrame;
@@ -1651,6 +1665,13 @@ RenderTerrain::DEMComposite* RenderTerrain::finerDEMTexture(const UnwrappedTileI
             context,
             DEMData(composeDEM(tileID, entry.dim, demEncoding, pieces, ancestor.data ? &ancestor : nullptr),
                     demEncoding));
+        if (entry.texture && !drawingDEMFrame) {
+            // Before the frame is drawn every backend can upload it now, and the frame draws with it
+            entry.texture->create();
+            entry.texture->upload();
+        } else if (entry.texture) {
+            compositesMadeWhileDrawing = true;
+        }
     }
     DEMComposite& stored = demComposites.insert_or_assign(tileID, std::move(entry)).first->second;
     return stored.texture ? &stored : nullptr;
