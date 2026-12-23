@@ -33,9 +33,6 @@ struct TileWarmingOptions {
     /// 0 for lookAheadSeconds = as long as a request ahead has lately taken, and a little more.
     static constexpr double shortestLookAhead = 0.6;
     static constexpr double longestLookAhead = 2.5;
-    /// While the camera moves, a tile that has just come into view and will be out of it again
-    /// by the time the camera is where it is heading is not asked for.
-    bool holdBackLeaving = false;
 };
 
 TileWarmingOptions& tileWarmingOptions();
@@ -48,7 +45,7 @@ struct TileWarmingShared {
     double roundTripSeconds = 0.5;
     /// Tiles of the view that are waiting for their data, over every source
     std::size_t viewPending = 0;
-    /// This frame, a tile of the view waits on a request ahead or is held back
+    /// This frame, a tile of the view waits on a request ahead
     bool viewWaiting = false;
 };
 

@@ -118,11 +118,8 @@ private:
     // next update, so that they read the cache
     std::set<CanonicalTileID> warmedInView;
     std::shared_ptr<TileWarmingShared> warmingShared;
-    // This update's: the camera is moving, and where it is heading these tiles are in view
-    bool cameraHeading = false;
+    // This update's: where the camera is heading these tiles are in view
     std::set<CanonicalTileID> aheadIDs;
-    // Tiles that came into view on their way out of it, not asked for (holdBackLeaving)
-    std::set<CanonicalTileID> heldBack;
     // Tiles of the view waiting for their data at the last update, as counted into warmingShared
     std::size_t viewPending = 0;
 

@@ -286,8 +286,7 @@ void TilePyramid::update(const std::vector<Immutable<style::LayerProperties>>& l
     auto retainTileFn = [&](Tile& tile, TileNecessity necessity) -> void {
         // Its request ahead is on its way: the tile waits for that one rather than ask again
         // (updateWarming lets go of the request once the wait is over)
-        if (necessity == TileNecessity::Required &&
-            (warming.contains(tile.id.canonical) || heldBack.contains(tile.id.canonical))) {
+        if (necessity == TileNecessity::Required && warming.contains(tile.id.canonical)) {
             necessity = TileNecessity::Optional;
         }
         if (retain.emplace(tile.id).second) {
@@ -487,9 +486,7 @@ void TilePyramid::cancelWarming(const bool keepViewCount) {
     }
     if (!keepViewCount) viewPending = 0;
     warming.clear();
-    cameraHeading = false;
     aheadIDs.clear();
-    heldBack.clear();
 }
 
 void TilePyramid::onWarmed(const CanonicalTileID& id, const Response&) {
@@ -598,25 +595,9 @@ void TilePyramid::updateWarming(const TileParameters& parameters,
 
     aheadIDs.clear();
     for (const auto& id : ahead) aheadIDs.insert(id.canonical);
-    cameraHeading = frame->state.has_value();
     std::set<CanonicalTileID> viewIDs;
     for (const auto& id : idealTiles) {
         viewIDs.insert(id.canonical);
-    }
-
-    // Held back: the tiles of the view that are new to it and not where the camera is heading.
-    // One that stays in view, or is in view when the camera stops, is asked for as usual.
-    std::erase_if(heldBack, [&](const CanonicalTileID& id) {
-        return !cameraHeading || !viewIDs.contains(id) || aheadIDs.contains(id);
-    });
-    // Not the terrain's elevation source: its cover is the mesh's, and it also holds the tiles
-    // under the eye and the centre, which the view ahead is not asked about.
-    if (options.holdBackLeaving && cameraHeading && !parameters.meshTiles) {
-        for (const auto& id : idealTiles) {
-            if (!aheadIDs.contains(id.canonical) && !tiles.contains(id) && !cache.has(id)) {
-                heldBack.insert(id.canonical);
-            }
-        }
     }
 
     // Let go of the requests the camera has turned away from, and of those a tile of the view has
@@ -639,7 +620,6 @@ void TilePyramid::updateWarming(const TileParameters& parameters,
             ++it;
         }
     }
-    if (!heldBack.empty()) warmingShared->viewWaiting = true;
 
     // A request ahead is made only while there is a free slot for it to start in at once, with
     // some left over: one that had to wait its turn behind the view's own requests would be no
