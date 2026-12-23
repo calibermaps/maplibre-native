@@ -983,7 +983,9 @@ void Renderer::Impl::render(const RenderTree& renderTree, const std::shared_ptr<
     // A layer drew this frame without heights it asked for, which the terrain puts together from finer DEM
     // tiles a few a frame: the frame is not the finished one.
     const auto* renderTerrain = orchestrator.getRenderTerrain();
-    const bool demCompositesPending = renderTerrain && renderTerrain->demCompositesPending();
+    // Only while the terrain is on: once it is off, its update no longer runs to clear what was pending.
+    const bool demCompositesPending = renderTerrain && renderTerrain->isEnabled() &&
+                                      renderTerrain->demCompositesPending();
     const bool loaded = renderTreeParameters.loaded && !demCompositesPending;
 
     observer->onDidFinishRenderingFrame(

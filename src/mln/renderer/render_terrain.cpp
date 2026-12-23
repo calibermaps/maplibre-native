@@ -674,6 +674,11 @@ void RenderTerrain::update(RenderOrchestrator& orchestrator,
                            const RenderTree& /*renderTree*/,
                            UniqueChangeRequestVec& changes) {
     prepareSource(orchestrator);
+    // A frame that returns below before beginDEMFrame must not report the last frame's put-together heights as
+    // still pending, or every frame after it would be drawn again.
+    compositesPutOff = false;
+    compositesMadeWhileDrawing = false;
+    drawingDEMFrame = false;
 
     // Create layer group if we don't have one (including after rebuild)
     if (!layerGroup) {
