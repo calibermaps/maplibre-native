@@ -27,6 +27,8 @@ MBGL_DEFINE_ATTRIBUTE(int16_t, 2, normal2d);
 
 MBGL_DEFINE_ATTRIBUTE(uint32_t, 3, triangle_indices);
 MBGL_DEFINE_ATTRIBUTE(int16_t, 2, prev_next_offset);
+MBGL_DEFINE_ATTRIBUTE(int16_t, 4, segment);
+MBGL_DEFINE_ATTRIBUTE(int16_t, 2, corner);
 
 #if MLN_USE_SYMBOL_INSTANCING
 MBGL_DEFINE_ATTRIBUTE(uint16_t, 1, sorted_instance);

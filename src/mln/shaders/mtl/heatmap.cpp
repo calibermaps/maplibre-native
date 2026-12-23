@@ -15,5 +15,28 @@ const std::array<AttributeInfo, 3> HeatmapShaderSource::attributes = {
 };
 const std::array<TextureInfo, 0> HeatmapShaderSource::textures = {};
 
+using HeatmapLineShaderSource = ShaderSource<BuiltIn::HeatmapLineShader, gfx::Backend::Type::Metal>;
+
+const std::array<AttributeInfo, 4> HeatmapLineShaderSource::attributes = {
+    AttributeInfo{0, gfx::AttributeDataType::Short4, heatmapUBOCount + 0, idHeatmapSegmentVertexAttribute},
+    AttributeInfo{1, gfx::AttributeDataType::Short2, heatmapUBOCount + 0, idHeatmapCornerVertexAttribute},
+
+    // Data driven
+    AttributeInfo{2, gfx::AttributeDataType::Float2, heatmapUBOCount + 1, idHeatmapWeightVertexAttribute},
+    AttributeInfo{3, gfx::AttributeDataType::Float2, heatmapUBOCount + 1, idHeatmapRadiusVertexAttribute},
+};
+const std::array<TextureInfo, 0> HeatmapLineShaderSource::textures = {};
+
+using HeatmapFillShaderSource = ShaderSource<BuiltIn::HeatmapFillShader, gfx::Backend::Type::Metal>;
+
+const std::array<AttributeInfo, 3> HeatmapFillShaderSource::attributes = {
+    AttributeInfo{0, gfx::AttributeDataType::Short2, heatmapUBOCount + 0, idHeatmapPosVertexAttribute},
+
+    // Data driven
+    AttributeInfo{1, gfx::AttributeDataType::Float2, heatmapUBOCount + 1, idHeatmapWeightVertexAttribute},
+    AttributeInfo{2, gfx::AttributeDataType::Float2, heatmapUBOCount + 1, idHeatmapRadiusVertexAttribute},
+};
+const std::array<TextureInfo, 0> HeatmapFillShaderSource::textures = {};
+
 } // namespace shaders
 } // namespace mln

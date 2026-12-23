@@ -2534,6 +2534,80 @@ TEST(Map, TileSelectionOptionsPublishUpdates) {
     check(&Map::setTileLodMode, &UpdateParameters::tileLodMode, TileLodMode::Distance);
 }
 
+namespace {
+
+// A heatmap of one square polygon, from a GeoJSON source that has tiles only from zoom 3.
+constexpr auto HeatmapPolygonStyle = R"STYLE({
+  "version": 8,
+  "sources": {
+    "geojson": {
+      "type": "geojson",
+      "minzoom": 3,
+      "data": {"type": "Polygon", "coordinates": [[[-6, -6], [6, -6], [6, 6], [-6, 6], [-6, -6]]]}
+    }
+  },
+  "layers": [{
+    "id": "heatmap",
+    "type": "heatmap",
+    "source": "geojson",
+    "layout": {"heatmap-geometry-mode": "polygon"},
+    "paint": {"heatmap-radius": 20}
+  }]
+})STYLE";
+
+} // namespace
+
+TEST(Map, HeatmapPolygonTexturesFreedWithoutTiles) {
+    MapTest<> test;
+    test.map.getStyle().loadJSON(HeatmapPolygonStyle);
+    test.map.jumpTo(CameraOptions().withCenter(LatLng{0, 0}).withZoom(3.0));
+    const auto drawnResult = test.frontend.render(test.map);
+    const auto& drawn = drawnResult.stats;
+    const auto& drawnImage = drawnResult.image;
+    if (drawn.numActiveTextures == 0) {
+        GTEST_SKIP() << "The backend does not count its textures";
+    }
+
+    // Below the source's minzoom the layer has no tiles, so it draws no polygons and keeps none of the
+    // three or four textures of their blur.
+    test.map.jumpTo(CameraOptions().withZoom(1.0));
+    test.frontend.render(test.map);
+    const auto withoutTiles = test.frontend.render(test.map).stats;
+    // Textures in use, rather than their memory: OpenGL keeps freed textures in a pool and counts them.
+    EXPECT_LE(withoutTiles.numActiveTextures + 3, drawn.numActiveTextures);
+
+    // When the tiles come back, so do the blur textures, and the heatmap draws as before.
+    test.map.jumpTo(CameraOptions().withZoom(3.0));
+    test.frontend.render(test.map);
+    const auto back = test.frontend.render(test.map);
+    EXPECT_EQ(drawn.numActiveTextures, back.stats.numActiveTextures);
+    EXPECT_TRUE(drawnImage == back.image);
+}
+
+TEST(Map, HeatmapPolygonTexturesFreedWhileHidden) {
+    MapTest<> test;
+    test.map.getStyle().loadJSON(HeatmapPolygonStyle);
+    test.map.jumpTo(CameraOptions().withCenter(LatLng{0, 0}).withZoom(3.0));
+    const auto drawn = test.frontend.render(test.map);
+    if (drawn.stats.numActiveTextures == 0) {
+        GTEST_SKIP() << "The backend does not count its textures";
+    }
+
+    // A hidden layer keeps none of the three or four textures of its polygon blur.
+    auto* layer = test.map.getStyle().getLayer("heatmap");
+    layer->setVisibility(VisibilityType::None);
+    test.frontend.render(test.map);
+    const auto hidden = test.frontend.render(test.map).stats;
+    EXPECT_LE(hidden.numActiveTextures + 3, drawn.stats.numActiveTextures);
+
+    // Shown again, it draws as before.
+    layer->setVisibility(VisibilityType::Visible);
+    test.frontend.render(test.map);
+    const auto shown = test.frontend.render(test.map);
+    EXPECT_EQ(drawn.stats.numActiveTextures, shown.stats.numActiveTextures);
+    EXPECT_TRUE(drawn.image == shown.image);
+}
+
 TEST(Map, HeatmapLayerRemovalFreesItsTexture) {
     MapTest<> test;
     test.map.getStyle().loadJSON(R"STYLE({"version": 8, "sources": {}, "layers": []})STYLE");
@@ -2541,13 +2615,7 @@ TEST(Map, HeatmapLayerRemovalFreesItsTexture) {
     test.frontend.render(test.map);
     const auto empty = test.frontend.render(test.map).stats;
 
-    test.map.getStyle().loadJSON(R"STYLE({
-      "version": 8,
-      "sources": {
-        "geojson": {"type": "geojson", "data": {"type": "Point", "coordinates": [0, 0]}}
-      },
-      "layers": [{"id": "heatmap", "type": "heatmap", "source": "geojson"}]
-    })STYLE");
+    test.map.getStyle().loadJSON(HeatmapPolygonStyle);
     test.map.jumpTo(CameraOptions().withCenter(LatLng{0, 0}).withZoom(3.0));
     const auto drawn = test.frontend.render(test.map).stats;
     if (drawn.numActiveTextures == 0) {

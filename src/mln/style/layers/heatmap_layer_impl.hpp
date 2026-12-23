@@ -14,6 +14,22 @@ public:
     bool hasLayoutDifference(const Layer::Impl&) const override;
     void stringifyLayout(rapidjson::Writer<rapidjson::StringBuffer>&) const override;
 
+    expression::Dependency getLayoutDependencies() const noexcept override {
+        return layout.getDependencies() | Layer::Impl::getLayoutDependencies();
+    }
+
+    void collectLayoutGlobalStateRefs(std::set<std::string>& refs) const override {
+        layout.collectGlobalStateRefs(refs);
+        Layer::Impl::collectLayoutGlobalStateRefs(refs);
+    }
+
+    // The style spec makes heatmap-geometry-mode a constant, so anything else is drawn as the default.
+    HeatmapGeometryModeType geometryMode() const {
+        const auto& mode = layout.get<HeatmapGeometryMode>();
+        return mode.isConstant() ? mode.asConstant() : HeatmapGeometryMode::defaultValue();
+    }
+
+    HeatmapLayoutProperties::Unevaluated layout;
     HeatmapPaintProperties::Transitionable paint;
 
     DECLARE_LAYER_TYPE_INFO;

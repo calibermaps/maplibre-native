@@ -20,6 +20,12 @@ public:
     HeatmapLayer(const std::string& layerID, const std::string& sourceID);
     ~HeatmapLayer() override;
 
+    // Layout properties
+
+    static PropertyValue<HeatmapGeometryModeType> getDefaultHeatmapGeometryMode();
+    const PropertyValue<HeatmapGeometryModeType>& getHeatmapGeometryMode() const;
+    void setHeatmapGeometryMode(const PropertyValue<HeatmapGeometryModeType>&);
+
     // Paint properties
 
     static ColorRampPropertyValue getDefaultHeatmapColor();

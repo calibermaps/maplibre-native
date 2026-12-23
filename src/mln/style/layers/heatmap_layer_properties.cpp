@@ -30,7 +30,7 @@ const HeatmapLayer::Impl& HeatmapLayerProperties::layerImpl() const noexcept {
 }
 
 expression::Dependency HeatmapLayerProperties::getDependencies() const noexcept {
-    return layerImpl().paint.getDependencies();
+    return layerImpl().paint.getDependencies() | layerImpl().layout.getDependencies();
 }
 
 expression::Dependency HeatmapLayerProperties::getEvaluatedDependencies() const noexcept {
