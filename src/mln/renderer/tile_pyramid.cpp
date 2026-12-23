@@ -616,6 +616,9 @@ void TilePyramid::updateWarming(const TileParameters& parameters,
             const int32_t tileZoom = type == SourceType::Raster ? idealZoom : overscaledZoom;
             util::TileCoverParameters aheadCover = viewCover;
             aheadCover.transformState = *frame->state;
+            // What the view's cover takes from its own camera is taken from where the camera is heading
+            aheadCover.requestedCenterZoom = zoom + util::log2(util::tileSize_D / tileSize);
+            aheadCover.tileLimitOrigin = frame->origin;
             if (viewCover.tileLodOrigin) aheadCover.tileLodOrigin = frame->origin;
             ahead = util::tileCover(aheadCover, idealZoom, zoomRange, tileZoom);
             // The terrain's DEM source: as in update, the tile each mesh tile draws from
