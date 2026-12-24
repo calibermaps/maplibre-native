@@ -1664,6 +1664,9 @@ const std::shared_ptr<gfx::Texture2D>& RenderTerrain::getPlaceholderDEMTexture(g
         placeholderDEMTexture->setSamplerConfiguration({.filter = gfx::TextureFilterType::Nearest,
                                                         .wrapU = gfx::TextureWrapType::Clamp,
                                                         .wrapV = gfx::TextureWrapType::Clamp});
+        // A heatmap kernel's tweaker runs after the upload phase, so with no other layer to upload it first the
+        // placeholder would be bound before the backend has it (Vulkan crashes in the descriptor update)
+        placeholderDEMTexture->upload();
     } else if (placeholderDEMEncoding != demEncoding) {
         // The unpack vector changed under drawables still bound to the placeholder (the first tile
         // of a Terrarium source loaded while the rest of the mesh waits). Their texture is the one
@@ -1995,6 +1998,8 @@ const std::shared_ptr<gfx::Texture2D>& RenderTerrain::getDepthTexture(gfx::Conte
         placeholderDepthTexture->setSamplerConfiguration({.filter = gfx::TextureFilterType::Nearest,
                                                           .wrapU = gfx::TextureWrapType::Clamp,
                                                           .wrapV = gfx::TextureWrapType::Clamp});
+        // Uploaded at once, as the DEM placeholder is (see getPlaceholderDEMTexture)
+        placeholderDepthTexture->upload();
     }
     return placeholderDepthTexture;
 }
