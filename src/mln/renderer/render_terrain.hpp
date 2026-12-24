@@ -535,7 +535,7 @@ public:
     void prepareDepthTarget(PaintParameters&);
 
     /// The packed-RGBA terrain depth texture for the current frame, or a 1x1
-    /// far-plane placeholder while the depth pass has not rendered yet
+    /// far-plane placeholder while the depth pass has not rendered yet or has nothing to draw
     const std::shared_ptr<gfx::Texture2D>& getDepthTexture(gfx::Context&);
 
     /// The depth texture once the depth pass has drawn into a target of `size`, else null. A custom

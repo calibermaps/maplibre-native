@@ -1980,7 +1980,10 @@ void RenderTerrain::prepareDepthTarget(PaintParameters& parameters) {
 }
 
 const std::shared_ptr<gfx::Texture2D>& RenderTerrain::getDepthTexture(gfx::Context& context) {
-    if (depthRenderTarget && depthRenderTarget->getTexture()) {
+    // Only a target renderDepth draws holds depth: with no depth drawables (no DEM tile loaded yet, or none at all)
+    // it is never drawn, and its unwritten texels (zero on OpenGL) decode as terrain at the near plane, hiding every
+    // circle and symbol
+    if (depthRenderTarget && depthRenderTarget->getTexture() && depthLayerGroup && !depthLayerGroup->empty()) {
         return depthRenderTarget->getTexture();
     }
     if (!placeholderDepthTexture) {
