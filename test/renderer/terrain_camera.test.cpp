@@ -1090,11 +1090,20 @@ TEST(TerrainCamera, TurningAtASteepPitchKeepsTheEyeAboveTheGroundWithoutTheClamp
     ASSERT_GT(clearance(), 0.0) << "the eye starts over the flat ground";
     EXPECT_NEAR(map.getCameraOptions({}).centerAltitude.value_or(0.0), 0.0, 0.001) << "the clear eye moved";
 
-    // Turn to look north, as an app's animated turn does: the eye swings round over the climb.
+    // Turn to look north, as an app's animated turn does: the eye swings round over the climb. Measured
+    // against the ground as drawn, from the DEM tiles loaded, where the map holds one under the eye.
     map.easeTo(CameraOptions().withBearing(0.0), AnimationOptions(Milliseconds(2000)));
     double lowest = std::numeric_limits<double>::infinity();
-    pump(std::chrono::milliseconds(3000), [&] { lowest = std::min(lowest, clearance()); });
-    EXPECT_GT(lowest, 0.0) << "the eye went this far under the ground during the turn";
+    int measured = 0;
+    pump(std::chrono::milliseconds(3000), [&] {
+        const auto location = eye();
+        if (const auto ground = map.getTerrainElevation(location.location)) {
+            lowest = std::min(lowest, location.altitude - *ground);
+            ++measured;
+        }
+    });
+    ASSERT_GT(measured, 0) << "the map held no ground under the eye during the turn";
+    EXPECT_GT(lowest, 0.0) << "the eye went this far under the drawn ground during the turn";
     EXPECT_GE(clearance(), 5.0) << "the eye is under the ground where the turn ended";
     EXPECT_GT(rampMeters(eye().location.latitude()), 1000.0) << "the eye ended over the climb";
 }
