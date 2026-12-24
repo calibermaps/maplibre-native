@@ -122,11 +122,13 @@ void Map::Impl::onUpdate() {
 
     TimePoint timePoint = mode == MapMode::Continuous ? Clock::now() : Clock::time_point::max();
 
+    // An animation's last frame moves the camera too, though none runs after it
+    const bool cameraMoving = transform.inTransition() || transform.isGestureInProgress();
     transform.updateTransitions(timePoint);
 
     // The eye goes over the ground in the update that moves the camera: a pan, a jump or an animation
     // would otherwise draw a frame from inside the mountain before the renderer reports the ground.
-    keepEyeAboveGround();
+    keepEyeAboveGround(cameraMoving);
 
     // Terrain removed: a centre that gestures anchored on it (or the clamp held there) would stay
     // up to kilometres above the now flat map, and pans, tile cover and label placement would
@@ -398,11 +400,12 @@ void Map::Impl::onDidFinishRenderingMap() {
     }
 };
 
-void Map::Impl::keepEyeAboveGround() {
-    // With the center clamped or not: unclamped, the center stays at its own height (sea level unless
-    // a gesture anchored it), and at a steep pitch the eye sits so little above it that turning swings
-    // the eye into the higher ground around, drawing frames from inside the mountain
-    if (!terrainElevationIndex || !style->impl->getTerrain()) {
+void Map::Impl::keepEyeAboveGround(bool cameraMoving) {
+    // Unclamped, the center keeps its own height (sea level unless a gesture anchored it), and at a
+    // steep pitch the eye sits so little above it that a turn swings the eye into the higher ground
+    // around. As in gl-js, a moving camera is kept out of the terrain clamped or not, and a camera the
+    // app put somewhere is left there.
+    if ((!centerClampedToGround && !cameraMoving) || !terrainElevationIndex || !style->impl->getTerrain()) {
         return;
     }
     // By the ground the map holds for where the eye is now, not the height the renderer last

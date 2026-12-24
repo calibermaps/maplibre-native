@@ -1042,7 +1042,8 @@ TEST(TerrainCamera, EyeStaysAboveTheSlopeRisingTowardsTheCamera) {
 // Turning at a steep pitch round a center that is not clamped to the ground (the default) swung the
 // eye into the higher ground around it: the eye sits only a little above the sea-level center, and
 // the clearance that lifts it ran only with the clamp on, so the map drew from inside the mountain
-// until the turn carried the eye out again. A camera whose eye is clear is left where it is.
+// until the turn carried the eye out again. As in gl-js, a moving camera is kept out of the terrain
+// clamped or not; a camera whose eye is clear is left where it is.
 TEST(TerrainCamera, TurningAtASteepPitchKeepsTheEyeAboveTheGroundWithoutTheClamp) {
     util::RunLoop loop;
     auto fileSource = std::make_shared<StubFileSource>(ResourceOptions::Default(), ClientOptions());
@@ -1055,31 +1056,47 @@ TEST(TerrainCamera, TurningAtASteepPitchKeepsTheEyeAboveTheGroundWithoutTheClamp
     MapAdapter map(frontend,
                    MapObserver::nullObserver(),
                    fileSource,
-                   MapOptions().withMapMode(MapMode::Static).withSize(frontend.getSize()));
+                   MapOptions().withMapMode(MapMode::Continuous).withSize(frontend.getSize()));
     ASSERT_FALSE(map.getCenterClampedToGround());
     map.setBounds(BoundOptions().withMaxPitch(85.0));
     map.getStyle().loadJSON(rampStyle);
+    const auto pump = [&](std::chrono::milliseconds duration, const std::function<void()>& each = nullptr) {
+        const auto end = std::chrono::steady_clock::now() + duration;
+        while (std::chrono::steady_clock::now() < end) {
+            loop.runOnce();
+            if (each) {
+                each();
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(8));
+        }
+    };
+    const auto eye = [&] {
+        const auto location = map.getFreeCameraOptions().getLocation();
+        EXPECT_TRUE(location.has_value());
+        return location.value_or(LatLngAltitude{});
+    };
+    const auto clearance = [&] {
+        const auto location = eye();
+        return location.altitude - rampMeters(location.location.latitude());
+    };
+
     // The center on the ridge line, looking south at the climb: the eye is over the flat ground.
     map.jumpTo(CameraOptions()
                    .withCenter(LatLng{rampStartLatitude, 11.4041})
                    .withZoom(11.0)
                    .withPitch(85.0)
                    .withBearing(180.0));
-    renderUntilSettled(loop, frontend, map, 24);
+    pump(std::chrono::milliseconds(2000));
+    ASSERT_GT(clearance(), 0.0) << "the eye starts over the flat ground";
     EXPECT_NEAR(map.getCameraOptions({}).centerAltitude.value_or(0.0), 0.0, 0.001) << "the clear eye moved";
 
-    // Turn to look north: the eye swings round over the climb.
-    for (double bearing = 150.0; bearing >= 0.0; bearing -= 30.0) {
-        map.jumpTo(CameraOptions().withBearing(bearing));
-        frontend.render(map);
-        const auto location = map.getFreeCameraOptions().getLocation();
-        ASSERT_TRUE(location.has_value());
-        const double ground = rampMeters(location->location.latitude());
-        EXPECT_GE(location->altitude, ground + 5.0)
-            << "bearing " << bearing << ": eye altitude " << location->altitude << " over ground " << ground;
-    }
-    const auto location = map.getFreeCameraOptions().getLocation();
-    ASSERT_GT(rampMeters(location->location.latitude()), 1000.0) << "the eye is over the climb";
+    // Turn to look north, as an app's animated turn does: the eye swings round over the climb.
+    map.easeTo(CameraOptions().withBearing(0.0), AnimationOptions(Milliseconds(2000)));
+    double lowest = std::numeric_limits<double>::infinity();
+    pump(std::chrono::milliseconds(3000), [&] { lowest = std::min(lowest, clearance()); });
+    EXPECT_GT(lowest, 0.0) << "the eye went this far under the ground during the turn";
+    EXPECT_GE(clearance(), 5.0) << "the eye is under the ground where the turn ended";
+    EXPECT_GT(rampMeters(eye().location.latitude()), 1000.0) << "the eye ended over the climb";
 }
 
 // A drag over relief keeps the camera at the height it started at, as gl-js's elevationFreeze
