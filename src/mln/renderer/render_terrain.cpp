@@ -722,6 +722,10 @@ void RenderTerrain::update(RenderOrchestrator& orchestrator,
                 demArrayLayer.clear();
                 demArrayFreeLayers.clear();
                 demArrayNextLayer = 0;
+                for (auto& [id, placeholder] : groundPlaceholders) {
+                    placeholder.arrayLayer.reset();
+                    placeholder.arrayCurrent = false;
+                }
                 drawableDemLayer.clear();
                 depthInstanceSignature = 0;
             }
@@ -1097,7 +1101,13 @@ void RenderTerrain::update(RenderOrchestrator& orchestrator,
         for (const auto& unwrapped : meshTiles) {
             const OverscaledTileID tileID(unwrapped.canonical.z, unwrapped.wrap, unwrapped.canonical);
             const auto lc = drawableDemLayer.find(tileID);
-            if (lc == drawableDemLayer.end() || lc->second < 0.0f) {
+            if (lc == drawableDemLayer.end()) {
+                continue;
+            }
+            // A tile on its ground placeholder samples that from a layer of its own, as the other
+            // backends draw the placeholder's depth from its texture
+            const float layer = lc->second >= 0.0f ? lc->second : groundPlaceholderArrayLayer(unwrapped);
+            if (layer < 0.0f) {
                 continue;
             }
             const auto cc = drawableDemCoords.find(tileID);
@@ -1105,9 +1115,9 @@ void RenderTerrain::update(RenderOrchestrator& orchestrator,
                 cc != drawableDemCoords.end()
                     ? cc->second
                     : std::array<float, 4>{{1.0f / util::EXTENT, 0.0f, 0.0f, static_cast<float>(demDim)}};
-            instances.push_back({tileID, coords, lc->second, getDrawableSkirtEdges(tileID)});
+            instances.push_back({tileID, coords, layer, getDrawableSkirtEdges(tileID)});
             util::hash_combine(sig, std::hash<OverscaledTileID>{}(tileID));
-            util::hash_combine(sig, static_cast<int>(lc->second));
+            util::hash_combine(sig, static_cast<int>(layer));
         }
         depthInstances = std::move(instances);
         if (sig != depthInstanceSignature) {
@@ -1768,7 +1778,13 @@ void RenderTerrain::updateGroundPlaceholders() {
     std::erase_if(groundPlaceholders, [&](const auto& placeholder) {
         const auto& id = placeholder.first;
         const auto drawn = tilesWithDrawables.find(OverscaledTileID(id.canonical.z, id.wrap, id.canonical));
-        return drawn == tilesWithDrawables.end() || drawn->second.tier != 0;
+        const bool gone = drawn == tilesWithDrawables.end() || drawn->second.tier != 0;
+#if MLN_RENDER_BACKEND_OPENGL
+        if (gone && placeholder.second.arrayLayer) {
+            demArrayFreeLayers.push_back(*placeholder.second.arrayLayer);
+        }
+#endif
+        return gone;
     });
     if (groundPlaceholders.empty()) {
         return;
@@ -1889,6 +1905,7 @@ void RenderTerrain::updateGroundPlaceholders() {
 #if MLN_RENDER_BACKEND_OPENGL
             // OpenGL uploads at once; the other backends do it when the texture is next bound
             placeholder.texture->upload();
+            placeholder.arrayCurrent = false;
 #endif
         }
     }
@@ -2349,17 +2366,55 @@ void RenderTerrain::packDEMArrayLayer(gfx::Context& context, const UnwrappedTile
     uint32_t layer = 0;
     if (const auto it = demArrayLayer.find(id); it != demArrayLayer.end()) {
         layer = it->second; // re-upload into the tile's existing slot
-    } else if (!demArrayFreeLayers.empty()) {
-        layer = demArrayFreeLayers.back();
-        demArrayFreeLayers.pop_back();
-        demArrayLayer[id] = layer;
-    } else if (demArrayNextLayer < maxDEMArrayLayers) {
-        layer = demArrayNextLayer++;
+    } else if (const auto slot = takeDEMArrayLayer()) {
+        layer = *slot;
         demArrayLayer[id] = layer;
     } else {
         return; // array full - tile keeps its per-tile texture, just not instanced
     }
     demTextureArray->uploadLayer(layer, imagePtr->data.get());
+}
+
+std::optional<uint32_t> RenderTerrain::takeDEMArrayLayer() {
+    if (!demArrayFreeLayers.empty()) {
+        const uint32_t layer = demArrayFreeLayers.back();
+        demArrayFreeLayers.pop_back();
+        return layer;
+    }
+    if (demArrayNextLayer < maxDEMArrayLayers) {
+        return demArrayNextLayer++;
+    }
+    return std::nullopt;
+}
+
+float RenderTerrain::groundPlaceholderArrayLayer(const UnwrappedTileID& tileID) {
+    const auto it = groundPlaceholders.find(tileID);
+    // The array takes its size from the first DEM tile packed: with none loaded yet there is no ground
+    // to stand the placeholder on, and the tile is left out as before
+    if (it == groundPlaceholders.end() || !demTextureArray || !demTextureArray->valid()) {
+        return -1.0f;
+    }
+    auto& placeholder = it->second;
+    constexpr auto side = static_cast<uint32_t>(placeholderGrid + 4); // see placeholderImage
+    const Size arraySize = demTextureArray->getSize();
+    if (placeholder.image.size() != side * side * 4 || arraySize.width < side || arraySize.height < side) {
+        return -1.0f;
+    }
+    if (!placeholder.arrayLayer) {
+        placeholder.arrayLayer = takeDEMArrayLayer();
+        if (!placeholder.arrayLayer) {
+            return -1.0f;
+        }
+        placeholder.arrayCurrent = false;
+    }
+    if (!placeholder.arrayCurrent) {
+        // Into the layer's corner: get_elevation_array reads texels at the dem_dim (placeholderGrid)
+        // the tile's dem coordinates carry, as get_elevation does from the placeholder's own texture
+        demTextureArray->uploadLayer(*placeholder.arrayLayer, placeholder.image.data(), {side, side});
+        placeholder.arrayCurrent = true;
+        depthDirty = true;
+    }
+    return static_cast<float>(*placeholder.arrayLayer);
 }
 
 void RenderTerrain::freeDEMArrayLayer(const UnwrappedTileID& id) {

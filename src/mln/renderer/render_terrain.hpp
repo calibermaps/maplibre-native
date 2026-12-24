@@ -735,6 +735,11 @@ private:
     uint32_t demArrayNextLayer = 0;                    // next never-used slot
     void packDEMArrayLayer(gfx::Context&, const UnwrappedTileID&, const DEMData&);
     void freeDEMArrayLayer(const UnwrappedTileID&);
+    /// A free layer of demTextureArray, or none when every layer is taken
+    std::optional<uint32_t> takeDEMArrayLayer();
+    /// The demTextureArray layer holding the ground placeholder of a mesh tile drawn on one, packed
+    /// there on first use and again when it changes, or -1 (no placeholder, no array, or no free layer)
+    float groundPlaceholderArrayLayer(const UnwrappedTileID&);
 
     // Instanced depth pass: one draw covers every mesh tile, sampling each tile's DEM from
     // its demTextureArray layer (see terrain_depth.vertex / TerrainDepthInstanceUBO). Rebuilt
@@ -785,6 +790,11 @@ private:
         std::shared_ptr<gfx::Texture2D> texture;
         /// The texture's image, to tell when it changes
         std::vector<uint8_t> image;
+#if MLN_RENDER_BACKEND_OPENGL
+        /// Its demTextureArray layer for the instanced depth pass, and whether that holds `image`
+        std::optional<uint32_t> arrayLayer;
+        bool arrayCurrent = false;
+#endif
     };
     /// By mesh tile, for the tiles drawn on one
     std::unordered_map<UnwrappedTileID, GroundPlaceholder> groundPlaceholders;
