@@ -1039,6 +1039,49 @@ TEST(TerrainCamera, EyeStaysAboveTheSlopeRisingTowardsTheCamera) {
     EXPECT_GE(location->altitude, ground + 5.0) << "eye altitude " << location->altitude << " over ground " << ground;
 }
 
+// Turning at a steep pitch round a center that is not clamped to the ground (the default) swung the
+// eye into the higher ground around it: the eye sits only a little above the sea-level center, and
+// the clearance that lifts it ran only with the clamp on, so the map drew from inside the mountain
+// until the turn carried the eye out again. A camera whose eye is clear is left where it is.
+TEST(TerrainCamera, TurningAtASteepPitchKeepsTheEyeAboveTheGroundWithoutTheClamp) {
+    util::RunLoop loop;
+    auto fileSource = std::make_shared<StubFileSource>(ResourceOptions::Default(), ClientOptions());
+    fileSource->tileResponse = [](const Resource& resource) {
+        Response res;
+        res.data = std::make_shared<std::string>(makeRampDEMTile(resource.url));
+        return res;
+    };
+    HeadlessFrontend frontend{halfPhone, 1};
+    MapAdapter map(frontend,
+                   MapObserver::nullObserver(),
+                   fileSource,
+                   MapOptions().withMapMode(MapMode::Static).withSize(frontend.getSize()));
+    ASSERT_FALSE(map.getCenterClampedToGround());
+    map.setBounds(BoundOptions().withMaxPitch(85.0));
+    map.getStyle().loadJSON(rampStyle);
+    // The center on the ridge line, looking south at the climb: the eye is over the flat ground.
+    map.jumpTo(CameraOptions()
+                   .withCenter(LatLng{rampStartLatitude, 11.4041})
+                   .withZoom(11.0)
+                   .withPitch(85.0)
+                   .withBearing(180.0));
+    renderUntilSettled(loop, frontend, map, 24);
+    EXPECT_NEAR(map.getCameraOptions({}).centerAltitude.value_or(0.0), 0.0, 0.001) << "the clear eye moved";
+
+    // Turn to look north: the eye swings round over the climb.
+    for (double bearing = 150.0; bearing >= 0.0; bearing -= 30.0) {
+        map.jumpTo(CameraOptions().withBearing(bearing));
+        frontend.render(map);
+        const auto location = map.getFreeCameraOptions().getLocation();
+        ASSERT_TRUE(location.has_value());
+        const double ground = rampMeters(location->location.latitude());
+        EXPECT_GE(location->altitude, ground + 5.0)
+            << "bearing " << bearing << ": eye altitude " << location->altitude << " over ground " << ground;
+    }
+    const auto location = map.getFreeCameraOptions().getLocation();
+    ASSERT_GT(rampMeters(location->location.latitude()), 1000.0) << "the eye is over the climb";
+}
+
 // A drag over relief keeps the camera at the height it started at, as gl-js's elevationFreeze
 // does: the clamp following the ground under the center moved the camera up and down with every
 // ridge and valley the drag passed. When the gesture ends, the center goes onto the ground
