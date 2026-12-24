@@ -399,7 +399,10 @@ void Map::Impl::onDidFinishRenderingMap() {
 };
 
 void Map::Impl::keepEyeAboveGround() {
-    if (!centerClampedToGround || !terrainElevationIndex || !style->impl->getTerrain()) {
+    // With the center clamped or not: unclamped, the center stays at its own height (sea level unless
+    // a gesture anchored it), and at a steep pitch the eye sits so little above it that turning swings
+    // the eye into the higher ground around, drawing frames from inside the mountain
+    if (!terrainElevationIndex || !style->impl->getTerrain()) {
         return;
     }
     // By the ground the map holds for where the eye is now, not the height the renderer last

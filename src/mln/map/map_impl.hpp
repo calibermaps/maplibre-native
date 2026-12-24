@@ -163,7 +163,7 @@ public:
     /// under it, as last reported; -infinity until the renderer has reported that ground.
     double eyeClearCenterAltitude() const;
     /// Raises the center so the eye is `eyeClearanceMeters` over the ground the map holds under it,
-    /// as the camera is now. Inert where that ground is not loaded.
+    /// as the camera is now, whether or not the center is clamped. Inert where that ground is not loaded.
     void keepEyeAboveGround();
     /// The height the clamp puts the center at: the ground under it, or higher when the eye
     /// would otherwise sit under the ground under the eye.
