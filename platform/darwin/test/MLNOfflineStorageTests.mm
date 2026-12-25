@@ -909,6 +909,27 @@
   [self waitForExpectationsWithTimeout:10 handler:nil];
 }
 
+#if TARGET_OS_IPHONE
+// If the database thread waits for the main thread here, this test never ends.
+- (void)testEnterBackgroundWhileMaximumAmbientCacheCompletionIsPending {
+  XCTestExpectation *expectation =
+      [self expectationWithDescription:@"Expect the completion handler to be called."];
+  [[MLNOfflineStorage sharedOfflineStorage]
+      setMaximumAmbientCacheSize:50 * 1024 * 1024
+           withCompletionHandler:^(NSError *_Nullable error) {
+             XCTAssertNil(error);
+             [expectation fulfill];
+           }];
+  // Time for the database thread to get to the completion handler, which needs the main thread.
+  [NSThread sleepForTimeInterval:1];
+
+  NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
+  [center postNotificationName:UIApplicationDidEnterBackgroundNotification object:nil];
+  [center postNotificationName:UIApplicationWillEnterForegroundNotification object:nil];
+  [self waitForExpectationsWithTimeout:10 handler:nil];
+}
+#endif
+
 - (void)testInvalidateAmbientCache {
   XCTestExpectation *expectation =
       [self expectationWithDescription:@"Expect cache to be invalidated without an error."];
