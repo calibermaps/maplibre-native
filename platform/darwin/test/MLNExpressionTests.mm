@@ -308,6 +308,16 @@ using namespace std::string_literals;
     XCTAssertEqualObjects([expression expressionValueWithObject:nil context:context], @1);
   }
   {
+    NSExpression *expression = [NSExpression expressionForVariable:@"elevation"];
+    XCTAssertEqualObjects(expression.mgl_jsonExpressionObject, @[ @"elevation" ]);
+    XCTAssertEqualObjects(
+        [NSExpression expressionWithFormat:@"$elevation"].mgl_jsonExpressionObject,
+        @[ @"elevation" ]);
+    XCTAssertEqualObjects([NSExpression expressionWithMLNJSONObject:@[ @"elevation" ]], expression);
+    NSMutableDictionary *context = [@{@"elevation" : @1} mutableCopy];
+    XCTAssertEqualObjects([expression expressionValueWithObject:nil context:context], @1);
+  }
+  {
     NSExpression *expression = [NSExpression expressionForVariable:@"featureAccumulated"];
     XCTAssertEqualObjects(expression.mgl_jsonExpressionObject, @[ @"accumulated" ]);
     XCTAssertEqualObjects(
