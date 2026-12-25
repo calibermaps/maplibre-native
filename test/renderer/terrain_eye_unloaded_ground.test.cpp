@@ -88,6 +88,9 @@ struct Frame {
     std::optional<double> groundUnderEye;
     /// Map::getTerrainElevation under the eye: nothing where no elevation has loaded
     std::optional<double> publicGround;
+    /// The ground the map kept the eye above there (TerrainElevationIndex::getElevationAhead), as it knew it
+    /// before the frame
+    std::optional<double> groundAhead;
     /// An update the map built before it read the heights of the frame before, drawn again
     bool stale;
     /// Whether the frame drew the climb itself, where the pan had waited on it, standing over the eye
@@ -170,6 +173,7 @@ struct ClimbOnASlowLink {
     std::vector<Frame> frames;
     std::optional<LatLngAltitude> frameEye;
     LatLng frameCenter;
+    std::optional<double> frameGroundAhead;
     /// South of here, the ground had not loaded when the tiles were held back
     double heldSouthOf = -90.0;
 
@@ -191,6 +195,8 @@ struct ClimbOnASlowLink {
             frameParameters = frontend.drawing;
             frameEye = frameParameters->transformState.getFreeCameraOptions().getLocation();
             frameCenter = frameParameters->transformState.getLatLng();
+            const auto index = map.getTerrainElevationIndex();
+            frameGroundAhead = index && frameEye ? index->getElevationAhead(frameEye->location) : std::nullopt;
         };
         watch.didFinish = [this] {
             if (frameEye) {
@@ -210,6 +216,7 @@ struct ClimbOnASlowLink {
                                   meshDrawnAt(index.get(), frameEye->location),
                                   drawnGround(map, frameEye->location),
                                   map.getTerrainElevation(frameEye->location),
+                                  frameGroundAhead,
                                   drawingStale,
                                   climbOverTheEye});
             }
@@ -448,26 +455,34 @@ TEST(TerrainEyeOverUnloadedGround, AFlightEndsAboveGroundThatIsStillLoading) {
     ClimbOnASlowLink rig;
     rig.holdNewTiles = true;
     bool ended = false;
-    AnimationOptions animation{Milliseconds(300)};
+    AnimationOptions animation{Seconds(4)};
     animation.transitionFinishFn = [&] {
         ended = true;
     };
     rig.map.easeTo(CameraOptions().withCenter(LatLng{47.28, 11.4041}), animation);
-    double worst = 0.0;
-    int unknown = 0;
-    for (int frame = 0, after = 0; frame < 300 && after < 5; ++frame) {
-        rig.drawFrames(1);
-        after += ended ? 1 : 0;
-        const auto eye = rig.map.getFreeCameraOptions().getLocation();
-        const auto index = rig.map.getTerrainElevationIndex();
-        ASSERT_TRUE(eye && index);
-        const auto ground = index->getElevationAhead(eye->location);
-        unknown += ended && !rig.map.getTerrainElevation(eye->location) ? 1 : 0;
-        worst = std::max(worst, ground ? *ground - eye->altitude : 0.0);
-    }
+    // The map asks for the frames itself: a repaint asked for here would replace the flight's last update,
+    // the one to look at, before it is drawn
+    const auto run = [&](std::chrono::seconds limit, bool untilEnded) {
+        const auto stop = std::chrono::steady_clock::now() + limit;
+        while (std::chrono::steady_clock::now() < stop && !(untilEnded && ended)) {
+            if (untilEnded) {
+                rig.frames.clear();
+            }
+            rig.loop.runOnce();
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+    };
+    run(std::chrono::seconds(60), true);
     ASSERT_TRUE(ended);
-    EXPECT_GT(unknown, 0) << "the ground under the eye had loaded when the flight ended";
-    EXPECT_EQ(worst, 0.0) << "meters the eye was under the ground drawn there";
+    run(std::chrono::seconds(1), false);
+    int unknown = 0;
+    double worst = 0.0;
+    for (const Frame& frame : rig.frames) {
+        unknown += !frame.publicGround && frame.groundAhead ? 1 : 0;
+        worst = std::max(worst, frame.groundAhead ? *frame.groundAhead - frame.eyeAltitude : 0.0);
+    }
+    EXPECT_GT(unknown, 0) << "no frame over ground still loading, drawn on a placeholder, when the flight ended";
+    EXPECT_EQ(worst, 0.0) << "meters the eye was under the ground there, from the flight's last frame on";
 }
 
 // A still image is drawn once everything has loaded, from the camera it was asked for: a renderer that
