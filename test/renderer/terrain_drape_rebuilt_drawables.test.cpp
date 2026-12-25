@@ -48,7 +48,7 @@ struct RedLayer {
 };
 
 /// A polygon in tiles no deeper than `maxZoom`
-RedLayer redFill(int maxZoom) {
+[[maybe_unused]] RedLayer redFill(int maxZoom) {
     return {.source = R"({"type": "geojson", "maxzoom": )" + std::to_string(maxZoom) +
                       R"(, "data": {"type": "Polygon",
                           "coordinates": [[[8, 45], [12, 45], [12, 47], [8, 47], [8, 45]]]}})",
