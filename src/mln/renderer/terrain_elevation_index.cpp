@@ -3,6 +3,7 @@
 #include <mln/geometry/dem_data.hpp>
 #include <mln/math/clamp.hpp>
 #include <mln/map/transform_state.hpp>
+#include <mln/util/constants.hpp>
 #include <mln/util/projection.hpp>
 
 #include <algorithm>
@@ -29,11 +30,23 @@ TerrainElevationIndex::Grid::Grid(const DEMData& dem)
     }
 }
 
+TerrainElevationIndex::Grid::Grid(int32_t dim_, std::vector<float> heights_)
+    : dim(dim_),
+      heights(std::move(heights_)) {
+    if (!heights.empty()) {
+        const auto [lowest, highest] = std::minmax_element(heights.begin(), heights.end());
+        minHeight = *lowest;
+        maxHeight = std::max(0.0f, *highest);
+    }
+}
+
 TerrainElevationIndex::TerrainElevationIndex(std::vector<Tile> tiles_,
                                              float exaggeration_,
-                                             std::vector<UnwrappedTileID> meshTiles_)
+                                             std::vector<UnwrappedTileID> meshTiles_,
+                                             std::unordered_map<UnwrappedTileID, DrawnGround> drawn_)
     : tiles(std::move(tiles_)),
       meshTiles(std::move(meshTiles_)),
+      drawn(std::move(drawn_)),
       exaggeration(exaggeration_) {
     for (const auto& tile : tiles) {
         const uint8_t z = tile.id.canonical.z;
@@ -120,7 +133,9 @@ const TerrainElevationIndex::Tile* TerrainElevationIndex::findTile(const LatLng&
     return nullptr;
 }
 
-std::optional<double> TerrainElevationIndex::getMeshElevation(const LatLng& latLng) const {
+std::optional<double> TerrainElevationIndex::getMeshElevation(const LatLng& latLng,
+                                                              bool asDrawn,
+                                                              bool placeholders) const {
     for (const auto& level : meshLevels) {
         const Point<double> world = Projection::project(latLng, level.z);
         const double tileX = std::floor(world.x);
@@ -129,11 +144,41 @@ std::optional<double> TerrainElevationIndex::getMeshElevation(const LatLng& latL
             continue;
         }
         // A mesh tile is drawn on its own DEM tile or, past the DEM's zoom or while its own loads, on
-        // the closest ancestor's (RenderTerrain::update). Without either it is drawn flat.
+        // the closest ancestor's, and without either on a placeholder surface (RenderTerrain::update).
+        // The renderer says which; a tile it says nothing about is taken to be on the deepest loaded.
         Point<double> inDEM;
-        const Tile* dem = findTile(latLng, level.z, inDEM);
-        if (!dem) {
-            return std::nullopt;
+        const Tile* dem = nullptr;
+        const Grid* grid = nullptr;
+        uint8_t gridZoom = level.z;
+        auto binding = drawn.find(UnwrappedTileID(level.z, static_cast<int64_t>(tileX), static_cast<int64_t>(tileY)));
+        if (!asDrawn && binding != drawn.end() && findTile(latLng, level.z, inDEM)) {
+            binding = drawn.end(); // the next frame draws it on the deepest loaded DEM tile
+        }
+        if (!placeholders && binding != drawn.end() && binding->second.placeholder) {
+            return std::nullopt; // no elevation has loaded there
+        }
+        if (binding != drawn.end() && binding->second.placeholder) {
+            const auto& next = binding->second.nextPlaceholder;
+            grid = !asDrawn && next ? next.get() : binding->second.placeholder.get();
+            inDEM = {world.x - tileX, world.y - tileY};
+        } else {
+            if (binding != drawn.end() && binding->second.dem) {
+                dem = findExactTile(*binding->second.dem);
+                if (dem) {
+                    const double across = std::exp2(dem->id.canonical.z);
+                    const Point<double> inDEMWorld = Projection::project(latLng, dem->id.canonical.z);
+                    inDEM = {inDEMWorld.x - (dem->id.canonical.x + dem->id.wrap * across),
+                             inDEMWorld.y - dem->id.canonical.y};
+                }
+            }
+            if (!dem) {
+                dem = findTile(latLng, level.z, inDEM);
+            }
+            if (!dem) {
+                return std::nullopt;
+            }
+            grid = dem->grid.get();
+            gridZoom = dem->id.canonical.z;
         }
         // The cell of the mesh the location is in, and where in it. Each cell is split into two
         // triangles on its diagonal from the top-right to the bottom-left corner.
@@ -143,9 +188,9 @@ std::optional<double> TerrainElevationIndex::getMeshElevation(const LatLng& latL
         const double fx = gx - std::min(std::floor(gx), cells - 1);
         const double fy = gy - std::min(std::floor(gy), cells - 1);
         // The DEM's height at a corner of the cell, as the mesh vertex there has it
-        const double cellInDEM = std::exp2(static_cast<double>(dem->id.canonical.z) - level.z) / cells;
+        const double cellInDEM = std::exp2(static_cast<double>(gridZoom) - level.z) / cells;
         const auto corner = [&](double x, double y) {
-            return sampleGrid(*dem->grid, inDEM.x + (x - fx) * cellInDEM, inDEM.y + (y - fy) * cellInDEM);
+            return sampleGrid(*grid, inDEM.x + (x - fx) * cellInDEM, inDEM.y + (y - fy) * cellInDEM);
         };
         const double tr = corner(1, 0);
         const double bl = corner(0, 1);
@@ -159,16 +204,107 @@ std::optional<double> TerrainElevationIndex::getMeshElevation(const LatLng& latL
     return std::nullopt;
 }
 
-std::optional<double> TerrainElevationIndex::getElevation(const LatLng& latLng) const {
-    if (const auto drawn = getMeshElevation(latLng)) {
-        return *drawn * exaggeration;
+const TerrainElevationIndex::Tile* TerrainElevationIndex::findExactTile(const UnwrappedTileID& id) const {
+    for (const auto& level : levels) {
+        if (level.z != id.canonical.z) {
+            continue;
+        }
+        const int64_t across = int64_t{1} << id.canonical.z;
+        const auto found = level.tiles.find(
+            key(static_cast<int64_t>(id.wrap) * across + id.canonical.x, id.canonical.y));
+        return found != level.tiles.end() ? found->second : nullptr;
     }
+    return nullptr;
+}
+
+std::optional<double> TerrainElevationIndex::getDEMElevation(const LatLng& latLng) const {
     Point<double> inTile;
     const Tile* tile = findTile(latLng, std::numeric_limits<uint8_t>::max(), inTile);
     if (!tile) {
         return std::nullopt;
     }
-    return sampleGrid(*tile->grid, inTile.x, inTile.y) * exaggeration;
+    return sampleGrid(*tile->grid, inTile.x, inTile.y);
+}
+
+std::optional<double> TerrainElevationIndex::getElevation(const LatLng& latLng) const {
+    if (const auto ground = getMeshElevation(latLng, false, false)) {
+        return *ground * exaggeration;
+    }
+    const auto ground = getDEMElevation(latLng);
+    return ground ? std::optional<double>(*ground * exaggeration) : std::nullopt;
+}
+
+std::optional<double> TerrainElevationIndex::getDrawnElevation(const LatLng& latLng) const {
+    if (const auto ground = getMeshElevation(latLng, true, true)) {
+        return *ground * exaggeration;
+    }
+    const auto ground = getDEMElevation(latLng);
+    return ground ? std::optional<double>(*ground * exaggeration) : std::nullopt;
+}
+
+std::optional<double> TerrainElevationIndex::getElevationAhead(const LatLng& latLng) const {
+    const auto ground = getDrawnElevation(latLng);
+    if (!ground) {
+        const auto placeholder = getPlaceholderElevation(latLng);
+        return placeholder ? std::optional<double>(*placeholder * exaggeration) : std::nullopt;
+    }
+    const auto next = getMeshElevation(latLng, false, true);
+    return next ? std::max(*ground, *next * exaggeration) : *ground;
+}
+
+double TerrainElevationIndex::placeholderHeight(const EdgeHeights& edges, double u, double v) {
+    const auto along = [&](bool alongX, int fixed, double t) {
+        const double s = t * 4.0;
+        const int k = std::clamp(static_cast<int>(std::floor(s)), 0, 3);
+        const double a = alongX ? edges[k][fixed] : edges[fixed][k];
+        const double b = alongX ? edges[k + 1][fixed] : edges[fixed][k + 1];
+        return a + (b - a) * (s - k);
+    };
+    return (1 - v) * along(true, 0, u) + v * along(true, 4, u) + (1 - u) * along(false, 0, v) + u * along(false, 4, v) -
+           ((1 - u) * (1 - v) * edges[0][0] + u * (1 - v) * edges[4][0] + (1 - u) * v * edges[0][4] +
+            u * v * edges[4][4]);
+}
+
+std::optional<double> TerrainElevationIndex::getPlaceholderElevation(const LatLng& latLng) const {
+    if (meshLevels.empty()) {
+        return std::nullopt;
+    }
+    // As RenderTerrain::updateGroundPlaceholders: each edge point stands on the loaded ground just
+    // outside the tile, and one with none on the mean of the others
+    const uint8_t z = meshLevels.front().z;
+    const Point<double> world = Projection::project(latLng, z);
+    const double tileX = std::floor(world.x);
+    const double tileY = std::floor(world.y);
+    constexpr double outside = 1.0 / 512.0;
+    const auto at = [&](int k) {
+        return k == 0 ? -outside : k == 4 ? 1.0 + outside : k / 4.0;
+    };
+    std::array<std::array<std::optional<double>, 5>, 5> ground{};
+    double sum = 0.0;
+    int count = 0;
+    for (int x = 0; x <= 4; ++x) {
+        for (int y = 0; y <= 4; ++y) {
+            if (x != 0 && x != 4 && y != 0 && y != 4) {
+                continue;
+            }
+            const Point<double> point{(tileX + at(x)) * util::tileSize_D, (tileY + at(y)) * util::tileSize_D};
+            ground[x][y] = getDEMElevation(Projection::unproject(point, std::exp2(z)));
+            if (ground[x][y]) {
+                sum += *ground[x][y];
+                ++count;
+            }
+        }
+    }
+    if (count == 0) {
+        return std::nullopt;
+    }
+    EdgeHeights edges{};
+    for (int x = 0; x <= 4; ++x) {
+        for (int y = 0; y <= 4; ++y) {
+            edges[x][y] = static_cast<float>(ground[x][y].value_or(sum / count));
+        }
+    }
+    return placeholderHeight(edges, world.x - tileX, world.y - tileY);
 }
 
 std::optional<LatLng> pickTerrainSurface(const TransformState& state,

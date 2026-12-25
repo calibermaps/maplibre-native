@@ -237,6 +237,8 @@ public:
     /// The lowest ground the terrain mesh draws, where it is below sea level, else 0: where the far
     /// plane reaches down to (TransformState::setLowestGround).
     double lowestDrawnGround() const;
+    /// Whether keepEyeAboveGround would lift the camera
+    bool eyeUnderGroundAhead() const;
     bool debugAboveGroundLog = false;
 };
 

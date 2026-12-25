@@ -962,7 +962,8 @@ void Renderer::Impl::render(const RenderTree& renderTree, const std::shared_ptr<
         // budget deferred any new tile, so deferred drapes/tiles catch up progressively even
         // after the interaction stops.
         renderTreeParameters.needsRepaint || drapeWorkDeferred || context.newTileBuildWasDeferred() ||
-            terrainCoverPending,
+            terrainCoverPending ||
+            (orchestrator.getRenderTerrain() && orchestrator.getRenderTerrain()->heldGroundUnderTheEye()),
         renderTreeParameters.placementChanged,
         std::move(stats));
 
