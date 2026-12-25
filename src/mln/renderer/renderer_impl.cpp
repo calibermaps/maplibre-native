@@ -392,6 +392,7 @@ void Renderer::Impl::render(const RenderTree& renderTree, const std::shared_ptr<
         // on any transition (e.g. a single label fading in).
         const bool terrainActive = orchestrator.getRenderTerrain() != nullptr;
         bool drapedContentChanged = true;
+        bool drapedDrawablesRebuilt = true;
         if (terrainActive) {
             const int32_t zoomLevel = static_cast<int32_t>(parameters.state.getZoom());
             // Single pass over all draped drawables: fold each covering-tile hash into the
@@ -400,6 +401,8 @@ void Renderer::Impl::render(const RenderTree& renderTree, const std::shared_ptr<
             // it. Key on the COVERING TILE id, not the drawable-instance id, which churns on
             // every bucket rebuild/fade (consistent with RenderTarget::computeDrapeCoverage).
             std::size_t signature = 0;
+            // The drawables themselves, for the tweakers alone: see skipDrapedTweaker below.
+            std::size_t drawableIDs = 0;
             std::size_t drapedGroupCount = 0;
             std::vector<std::pair<UnwrappedTileID, std::size_t>> drapedTiles;
             drapedTiles.reserve(1024);
@@ -426,6 +429,7 @@ void Renderer::Impl::render(const RenderTree& renderTree, const std::shared_ptr<
                     if (!drawable.getEnabled() || !drawable.getTileID()) {
                         return;
                     }
+                    util::hash_combine(drawableIDs, drawable.getID().id());
                     const UnwrappedTileID tile = drawable.getTileID()->toUnwrapped();
                     std::size_t h = 0;
                     util::hash_combine(h, tile.wrap);
@@ -467,6 +471,8 @@ void Renderer::Impl::render(const RenderTree& renderTree, const std::shared_ptr<
             const bool coverJustReappeared = frameDrapeTargetCount > 0 && !terrainHadCoverLastFrame;
             drapedContentChanged = (lastDrapedContentSignature != signature) || coverJustReappeared;
             lastDrapedContentSignature = signature;
+            drapedDrawablesRebuilt = lastDrapedDrawableIDs != drawableIDs;
+            lastDrapedDrawableIDs = drawableIDs;
 
             // Rebuild the per-target signature map only when the drape content actually
             // changed. When it did not (steady panning, idle, in-level pinch) the map is
@@ -507,8 +513,11 @@ void Renderer::Impl::render(const RenderTree& renderTree, const std::shared_ptr<
             // cached drape texture is not re-rendered this frame, and drapes are
             // camera-independent (tile-local matrix), so the recomputed per-drawable camera
             // UBOs would go unused. A real change moves the signature and re-runs the tweaker
-            // the same frame the drape re-renders, keeping the two consistent.
-            const bool skipDrapedTweaker = terrainActive && !drapedContentChanged && layerGroup.shouldRenderToTerrain();
+            // the same frame the drape re-renders, keeping the two consistent. Drawables rebuilt
+            // with the same content have no UBOs yet, and a tile that enters the cover this frame
+            // bakes with them: its drape would come out empty, and be kept.
+            const bool skipDrapedTweaker = terrainActive && !drapedContentChanged && !drapedDrawablesRebuilt &&
+                                           layerGroup.shouldRenderToTerrain();
             if (!skipDrapedTweaker) {
                 layerGroup.runTweakers(renderTree, parameters);
             }

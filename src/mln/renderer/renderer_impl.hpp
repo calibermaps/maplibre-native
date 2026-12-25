@@ -91,6 +91,8 @@ private:
     // Previous frame's frame-global draped-content signature, to detect when the terrain
     // drape content changed and the draped tweakers/targets must re-run (see render()).
     std::size_t lastDrapedContentSignature = 0;
+    /// The draped drawables of the last frame, by id: one rebuilt with the same content is not tweaked yet
+    std::size_t lastDrapedDrawableIDs = 0;
 
     // Per-drape-target content signatures (covering tile -> signature), cached across frames.
     // Rebuilt (an O(targets x draped-tiles) pass) only when the frame-global drape signature
