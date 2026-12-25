@@ -1042,8 +1042,8 @@ TEST(TerrainCamera, EyeStaysAboveTheSlopeRisingTowardsTheCamera) {
 // Turning at a steep pitch round a center that is not clamped to the ground (the default) swung the
 // eye into the higher ground around it: the eye sits only a little above the sea-level center, and
 // the clearance that lifts it ran only with the clamp on, so the map drew from inside the mountain
-// until the turn carried the eye out again. As in gl-js, a moving camera is kept out of the terrain
-// clamped or not; a camera whose eye is clear is left where it is.
+// until the turn carried the eye out again. A moving camera is kept out of the terrain clamped or not;
+// a camera whose eye is clear is left where it is, and the next one set starts without the lift.
 TEST(TerrainCamera, TurningAtASteepPitchKeepsTheEyeAboveTheGroundWithoutTheClamp) {
     util::RunLoop loop;
     auto fileSource = std::make_shared<StubFileSource>(ResourceOptions::Default(), ClientOptions());
@@ -1106,6 +1106,11 @@ TEST(TerrainCamera, TurningAtASteepPitchKeepsTheEyeAboveTheGroundWithoutTheClamp
     EXPECT_GT(lowest, 0.0) << "the eye went this far under the drawn ground during the turn";
     EXPECT_GE(clearance(), 5.0) << "the eye is under the ground where the turn ended";
     EXPECT_GT(rampMeters(eye().location.latitude()), 1000.0) << "the eye ended over the climb";
+
+    // The lift belonged to that view: the next camera is at the center's own height
+    map.jumpTo(CameraOptions().withCenter(LatLng{47.6, 11.4041}).withPitch(60.0));
+    pump(std::chrono::milliseconds(500));
+    EXPECT_NEAR(map.getCameraOptions({}).centerAltitude.value_or(0.0), 0.0, 0.001);
 }
 
 // A drag over relief keeps the camera at the height it started at, as gl-js's elevationFreeze

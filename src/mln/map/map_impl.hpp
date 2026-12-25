@@ -173,6 +173,13 @@ public:
     /// its height while the ground under the center rises and falls; empty while no gesture is
     /// in progress.
     std::optional<double> gestureHeldCenterAltitude;
+    /// Without the clamp nothing brings a center the eye clearance raised back down: the altitude it had
+    /// and the one it was raised to, for the next camera the app sets to start from the first.
+    struct EyeLift {
+        double from;
+        double to;
+    };
+    std::optional<EyeLift> eyeLift;
     /// How many more ground reports after an anchor may move the center along the line of sight
     /// instead of moving the camera. The anchor takes the height of the ground under the old
     /// center, so on a slope the center lands on a plane above or below the ground it then looks

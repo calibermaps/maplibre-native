@@ -277,10 +277,11 @@ public:
     /// default; with it on the center altitude follows the rendered terrain height under the
     /// centre, so pitching over tall ground keeps the camera above it instead of sinking
     /// in, as in maplibre-gl-js. The camera's eye is kept 10 m above the ground under it as well
-    /// (with the clamp off, while an animation or a gesture moves the camera, as in gl-js): at a
-    /// steep pitch the eye sits only a little above the center, so dragging the center away from
-    /// the camera over rising ground, or turning round a center below the ground around it, would
-    /// otherwise leave the eye inside the hill.
+    /// (with the clamp off, while an animation or a gesture moves the camera; the next camera set
+    /// after an animation starts from the center's own height again): at a steep pitch the eye sits
+    /// only a little above the center, so dragging the center away from the camera over rising
+    /// ground, or turning round a center below the ground around it, would otherwise leave the eye
+    /// inside the hill.
     ///
     /// While a gesture is in progress the center keeps the height it had when the gesture
     /// started, so the camera does not rise and fall with every ridge and valley the drag passes
