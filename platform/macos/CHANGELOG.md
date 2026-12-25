@@ -37,6 +37,7 @@ MapLibre welcomes participation and contributions from everyone. Please read [`C
 
   </details>
 - Export `MLNPluginStyleLayer` and `MLNBackendResource` from the dynamic framework ([#4731](https://github.com/maplibre/maplibre-native/pull/4731)).
+- Add `NSExpression.elevationVariableExpression`. The `$elevation` variable now maps to the `elevation` expression operator, which `color-relief-color` needs, instead of an undefined `var`. An app that gives its own `MLN_LET` variable the name `elevation` has to rename it.
 
 ## 6.27.0
 

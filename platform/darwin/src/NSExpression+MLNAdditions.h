@@ -81,6 +81,18 @@ FOUNDATION_EXTERN MLN_EXPORT const MLNExpressionInterpolationMode
 /**
  `NSExpression` variable that corresponds to the
  <a
+ href="https://maplibre.org/maplibre-style-spec/expressions/#elevation"><code>elevation</code></a>
+ expression operator in the MapLibre Style Spec.
+
+ The name is reserved, like that of the other variables here: a variable an app
+ names `elevation` in an `MLN_LET` expression, or in a style's `let`, is read as
+ this operator.
+ */
+@property (class, nonatomic, readonly) NSExpression *elevationVariableExpression;
+
+/**
+ `NSExpression` variable that corresponds to the
+ <a
  href="https://maplibre.org/maplibre-style-spec/expressions/#geometry-type"><code>geometry-type</code></a>
  expression operator in the MapLibre Style Spec.
  */
