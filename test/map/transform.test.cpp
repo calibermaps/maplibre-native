@@ -166,6 +166,68 @@ TEST(TransformState, CenterAltitudeStaysInMetersAcrossZoomAndLatitude) {
     EXPECT_NEAR(1500.0, state.getCenterAltitude(), 1e-6);
 }
 
+TEST(Transform, TransitionTargetState) {
+    const auto expectSameView = [](const TransformState& a, const TransformState& b) {
+        EXPECT_NEAR(a.getLatLng().latitude(), b.getLatLng().latitude(), 1e-9);
+        EXPECT_NEAR(a.getLatLng().longitude(), b.getLatLng().longitude(), 1e-9);
+        EXPECT_NEAR(a.getZoom(), b.getZoom(), 1e-9);
+        EXPECT_NEAR(a.getBearing(), b.getBearing(), 1e-9);
+        EXPECT_NEAR(a.getPitch(), b.getPitch(), 1e-9);
+        EXPECT_NEAR(a.getCenterAltitude(), b.getCenterAltitude(), 1e-6);
+    };
+    const auto start = CameraOptions().withCenter(LatLng{38.0, -120.0}).withZoom(12.0).withPitch(30.0);
+    const auto end = CameraOptions().withCenter(LatLng{38.5, -119.0}).withZoom(14.0).withBearing(90.0).withPitch(60.0);
+    // Zooms about a corner, so that the center the move ends at is in no option
+    const auto aboutACorner = CameraOptions().withZoom(13.0).withAnchor(ScreenCoordinate{0, 0});
+
+    for (int move = 0; move < 3; ++move) {
+        SCOPED_TRACE(move);
+        Transform transform;
+        transform.resize({400, 800});
+        transform.jumpTo(start);
+        EXPECT_FALSE(transform.getTransitionTargetState());
+
+        int frames = 0;
+        int finished = 0;
+        AnimationOptions animation(Seconds(1));
+        animation.transitionFrameFn = [&](double) { ++frames; };
+        animation.transitionFinishFn = [&] { ++finished; };
+        if (move == 0) transform.easeTo(end, animation);
+        if (move == 1) transform.flyTo(end, animation);
+        if (move == 2) transform.easeTo(aboutACorner, animation);
+        transform.updateTransitions(transform.getTransitionStart() + Milliseconds(300));
+        // The ground at the end is known by now: the move eases to it
+        transform.retargetTransitionCenterAltitude(500.0);
+        const TransformState underWay = transform.getState();
+        ASSERT_EQ(1, frames);
+
+        // Asking moves nothing and tells no one
+        const auto target = transform.getTransitionTargetState();
+        ASSERT_TRUE(target);
+        expectSameView(underWay, transform.getState());
+        EXPECT_EQ(1, frames);
+        EXPECT_EQ(0, finished);
+        EXPECT_TRUE(transform.inTransition());
+        EXPECT_NE(underWay.getZoom(), target->getZoom());
+
+        // Nor does it change how the move goes on: a new target altitude is still taken, from this frame's
+        transform.retargetTransitionCenterAltitude(800.0);
+        transform.updateTransitions(transform.getTransitionStart() + Milliseconds(300));
+        expectSameView(underWay, transform.getState());
+        if (transform.getTransitionTargetCenter()) {
+            EXPECT_NEAR(800.0, transform.getTransitionTargetState()->getCenterAltitude(), 1e-6);
+        } else {
+            EXPECT_EQ(2, move);
+        }
+        transform.retargetTransitionCenterAltitude(500.0);
+
+        transform.updateTransitions(transform.getTransitionStart() + transform.getTransitionDuration());
+        EXPECT_EQ(1, finished);
+        expectSameView(*target, transform.getState());
+        EXPECT_FALSE(transform.getTransitionTargetState());
+    }
+}
+
 // Constraining the view to the world's height can move the centre or raise the zoom; the centre's
 // altitude in metres comes through either. Its old size in pixels, put back afterwards, did not.
 TEST(Transform, ConstrainingKeepsTheCenterAltitudeInMeters) {

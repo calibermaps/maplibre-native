@@ -560,31 +560,41 @@ void TilePyramid::updateWarming(const TileParameters& parameters,
         warmedInView.clear();
     }
 
-    // The cover of the view the camera is heading for, worked out as the view's own is
+    // The covers of the views the camera is heading for, worked out as the view's own is
     std::vector<OverscaledTileID> ahead;
-    if (frame->state) {
+    for (const auto& view : frame->views) {
         const auto type = sourceImpl.type;
-        const double zoom = util::clamp<double>(frame->state->getZoom() + parameters.tileLodZoomShift,
-                                                frame->state->getMinZoom(),
-                                                frame->state->getMaxZoom());
+        const double zoom = util::clamp<double>(
+            view.state.getZoom() + parameters.tileLodZoomShift, view.state.getMinZoom(), view.state.getMaxZoom());
         const int32_t overscaledZoom = util::coveringZoomLevel(zoom, type, tileSize);
         if (std::cmp_greater_equal(overscaledZoom, zoomRange.min)) {
             const int32_t idealZoom = std::min<int32_t>(zoomRange.max, overscaledZoom);
             const int32_t tileZoom = type == SourceType::Raster ? idealZoom : overscaledZoom;
             util::TileCoverParameters aheadCover = viewCover;
-            aheadCover.transformState = *frame->state;
+            aheadCover.transformState = view.state;
             // What the view's cover takes from its own camera is taken from where the camera is heading
             aheadCover.requestedCenterZoom = zoom + util::log2(util::tileSize_D / tileSize);
-            aheadCover.tileLimitOrigin = frame->origin;
-            if (viewCover.tileLodOrigin) aheadCover.tileLodOrigin = frame->origin;
-            ahead = util::tileCover(aheadCover, idealZoom, zoomRange, tileZoom);
+            aheadCover.tileLimitOrigin = view.origin;
+            if (viewCover.tileLodOrigin) aheadCover.tileLodOrigin = view.origin;
+            auto cover = util::tileCover(aheadCover, idealZoom, zoomRange, tileZoom);
             // The terrain's DEM source: as in update, the tile each mesh tile draws from
-            if (frame->meshTiles && !frame->meshTiles->empty()) {
-                ahead = demTilesOfMesh(*frame->meshTiles, zoomRange, tileZoom, aheadCover.tileLodOrigin);
+            if (view.meshTiles && !view.meshTiles->empty()) {
+                cover = demTilesOfMesh(*view.meshTiles, zoomRange, tileZoom, aheadCover.tileLodOrigin);
             }
             if (parameters.coverTileLimit > 0) {
-                util::keepNearestTiles(ahead, parameters.coverTileLimit, frame->origin);
+                util::keepNearestTiles(cover, parameters.coverTileLimit, view.origin);
             }
+            // Nearest the camera first: that is where a missing tile shows most
+            const auto distance = [&](const OverscaledTileID& id) {
+                const double scale = static_cast<double>(1u << id.canonical.z);
+                const double dx = (id.canonical.x + 0.5) / scale + id.wrap - view.origin[0];
+                const double dy = (id.canonical.y + 0.5) / scale - view.origin[1];
+                return dx * dx + dy * dy;
+            };
+            std::stable_sort(cover.begin(), cover.end(), [&](const OverscaledTileID& a, const OverscaledTileID& b) {
+                return distance(a) < distance(b);
+            });
+            ahead.insert(ahead.end(), cover.begin(), cover.end());
         }
     }
 
@@ -611,7 +621,8 @@ void TilePyramid::updateWarming(const TileParameters& parameters,
         }
         const bool inView = viewIDs.contains(it->first);
         const bool waitedOut = inView && std::chrono::duration<double>(Clock::now() - it->second.started) >= handOver;
-        const bool turnedAway = !inView && frame->state && !aheadIDs.contains(it->first);
+        const bool turnedAway = !inView && (!frame->views.empty() || frame->animationEnded) &&
+                                !aheadIDs.contains(it->first);
         if (waitedOut || turnedAway) {
             it = warming.erase(it);
             if (warmingShared->inFlight > 0) --warmingShared->inFlight;
@@ -630,18 +641,7 @@ void TilePyramid::updateWarming(const TileParameters& parameters,
     std::size_t room = busy < util::DEFAULT_MAXIMUM_CONCURRENT_REQUESTS
                            ? util::DEFAULT_MAXIMUM_CONCURRENT_REQUESTS - busy
                            : 0;
-    if (!frame->state || room == 0 || warmingShared->inFlight >= options.maxInFlight) return;
-
-    // Nearest the camera first: that is where a missing tile shows most
-    const auto distance = [&](const OverscaledTileID& id) {
-        const double scale = static_cast<double>(1u << id.canonical.z);
-        const double dx = (id.canonical.x + 0.5) / scale + id.wrap - frame->origin[0];
-        const double dy = (id.canonical.y + 0.5) / scale - frame->origin[1];
-        return dx * dx + dy * dy;
-    };
-    std::stable_sort(ahead.begin(), ahead.end(), [&](const OverscaledTileID& a, const OverscaledTileID& b) {
-        return distance(a) < distance(b);
-    });
+    if (frame->views.empty() || room == 0 || warmingShared->inFlight >= options.maxInFlight) return;
 
     for (const auto& id : ahead) {
         if (room == 0 || warmingShared->inFlight >= options.maxInFlight) break;

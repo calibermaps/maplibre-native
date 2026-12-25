@@ -49,15 +49,23 @@ struct TileWarmingShared {
 
 /// One frame's worth of TileWarmingOptions for the sources.
 struct TileWarmingFrame {
-    /// Where the camera is expected to be; empty when it is still, or the pitch is over the limit.
-    std::optional<TransformState> state;
-    /// RenderTerrain::meshTileCapOrigin of `state`.
-    std::array<double, 2> origin{{0.0, 0.0}};
-    /// For the terrain's DEM source: the mesh cover of `state` (TileParameters::meshTiles).
-    std::shared_ptr<const std::vector<UnwrappedTileID>> meshTiles;
+    struct View {
+        TransformState state;
+        /// RenderTerrain::meshTileCapOrigin of `state`.
+        std::array<double, 2> origin;
+        /// For the terrain's DEM source: the mesh cover of `state` (TileParameters::meshTiles).
+        std::shared_ptr<const std::vector<UnwrappedTileID>> meshTiles;
+    };
+    /// Where the camera is expected to be: the view a running camera animation ends at, whose tiles
+    /// are asked for first, and CameraPredictor's, for the way there. Empty when the camera is
+    /// still, or the pitch is over the limit.
+    std::vector<View> views;
     std::shared_ptr<TileWarmingShared> shared;
     /// The camera jumped: what was asked for ahead of where it was is let go.
     bool jumped = false;
+    /// A camera animation ended, or was interrupted: what was asked for its end and is neither in
+    /// view nor where the camera is heading now is let go.
+    bool animationEnded = false;
     TimePoint now;
 };
 

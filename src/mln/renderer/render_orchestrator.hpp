@@ -221,6 +221,7 @@ private:
     bool drapeZoomPending = false;
     // Map::setTerrainFetchAhead, see TileWarmingOptions
     CameraPredictor cameraPredictor;
+    bool warmingForAnimation = false; // on the last frame
     std::shared_ptr<TileWarmingShared> tileWarmingShared = std::make_shared<TileWarmingShared>();
     TransformState transformState;
 

@@ -101,11 +101,12 @@ It costs a little bandwidth, since not every tile fetched ahead is drawn. An app
 How it works:
 
 - The map predicts where the camera will be a short time from now (by default 1.5 times a recent request's round trip plus 0.3 seconds, from 0.6 to 2.5 seconds) from the speed of its center, zoom, bearing and pitch over the last few frames. A camera that is still, or has just jumped, predicts nothing.
-- It asks for the tiles of that view that are not in the current view or loaded yet, nearest to the camera first, at low priority.
+- While an animated move runs (`easeTo`, `flyTo`), the view it ends at is known. The map asks for the tiles of that view as well, and for those first.
+- It asks for the tiles of the predicted view that are not in the current view or loaded yet, nearest to the camera first, at low priority.
 - A tile fetched ahead is not decoded or kept in memory. Its response goes to the file source's cache, and the view's own tile reads it from there when it comes into view.
 - It leaves room for the view. A request ahead is made only while, by the map's last count of its own waiting tiles (of every source) and requests ahead, at least four of the 20 request slots are free. A request already sent keeps its slot until it is answered or canceled.
 - It asks for nothing outside a source's `bounds`.
-- A request ahead is canceled when the camera turns away from it or jumps. A view tile that waits for a request ahead for more than two seconds asks for itself.
+- A request ahead is canceled when the camera turns away from it or jumps, or when the animated move it was made for is interrupted. A view tile that waits for a request ahead for more than two seconds asks for itself.
 
 It has no effect when terrain is off, when the map is not continuous, or when the file source has no cache. Vector sources are left alone.
 

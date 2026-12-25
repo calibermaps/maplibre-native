@@ -691,6 +691,19 @@ std::optional<LatLng> Transform::getTransitionTargetCenter() const {
     return centerAltitudeEase->center;
 }
 
+std::optional<TransformState> Transform::getTransitionTargetState() {
+    if (!inTransition()) {
+        return std::nullopt;
+    }
+    // The last frame, run now and taken back. It tells no observer: that is left to
+    // transitionFinishFn, which is not called.
+    const TransformState current = state;
+    const auto currentEase = centerAltitudeEase;
+    transitionFrameFn(TimePoint::max());
+    centerAltitudeEase = currentEase;
+    return std::exchange(state, current);
+}
+
 void Transform::retargetTransitionCenterAltitude(double altitudeMeters) {
     if (!centerAltitudeEase || !inTransition()) {
         return;

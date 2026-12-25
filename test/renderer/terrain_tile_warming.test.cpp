@@ -20,6 +20,7 @@
 #include <mln/util/client_options.hpp>
 #include <mln/util/image.hpp>
 #include <mln/util/run_loop.hpp>
+#include <mln/util/unitbezier.hpp>
 
 #include <algorithm>
 #include <array>
@@ -486,6 +487,13 @@ public:
         travelled += speed * seconds;
     }
 
+    /// Tiles the view had from what was fetched ahead
+    std::ptrdiff_t usedAhead() const {
+        return std::count_if(fileSource->tiles.begin(), fileSource->tiles.end(), [](const auto& tile) {
+            return tile.second.aheadUsed;
+        });
+    }
+
     util::RunLoop loop;
     std::shared_ptr<LinkFileSource> fileSource = std::make_shared<LinkFileSource>();
     HeadlessFrontend frontend{Size{393, 852}, 1};
@@ -697,6 +705,76 @@ TEST(TerrainTileWarming, LetsGoWhenTheCameraJumpsOrItIsSwitchedOff) {
     test.map.setTerrainFetchAhead(false);
     test.runFor(0.3);
     EXPECT_EQ(0u, test.fileSource->aheadAlive());
+}
+
+// Where an animated move ends is known from its first frame, further ahead than the camera's motion
+// is ever carried.
+TEST(TerrainTileWarming, FetchesTheViewAnAnimationEndsAt) {
+    WarmingTest test;
+    test.map.setTerrainFetchAhead(true);
+    test.loadStart();
+    test.fileSource->latency = 0.05;
+    // Forty views north, ten a second
+    const double latitude = testStart.latitude() + 40.0 * 852.0 * metresPerPoint(testStart.latitude(), 15.6) / 111320.0;
+    const auto end = CameraOptions().withCenter(LatLng{latitude, testStart.longitude()});
+    AnimationOptions animation(Seconds(4));
+    animation.easing.emplace(0.0, 0.0, 1.0, 1.0);
+    test.map.easeTo(end, animation);
+    test.runFor(2.5);
+
+    // Put at the end from fifteen views away, the view finds tiles there
+    const auto usedOnTheWay = test.usedAhead();
+    test.map.jumpTo(end);
+    test.runFor(1.5);
+    EXPECT_GE(test.usedAhead() - usedOnTheWay, 12);
+    EXPECT_LE(test.fileSource->aheadPeak, tileWarmingOptions().maxInFlight);
+}
+
+// Between here and there the view needs tiles too
+TEST(TerrainTileWarming, FetchesTheWayOfASlowAnimation) {
+    WarmingTest test;
+    test.map.setTerrainFetchAhead(true);
+    test.loadStart();
+    test.fileSource->latency = 0.1;
+    // Seven views north, at the pace of WarmingTest::pan
+    const double latitude = testStart.latitude() + 6000.0 * metresPerPoint(testStart.latitude(), 15.6) / 111320.0;
+    AnimationOptions animation(Seconds(40));
+    animation.easing.emplace(0.0, 0.0, 1.0, 1.0);
+    test.map.easeTo(CameraOptions().withCenter(LatLng{latitude, testStart.longitude()}), animation);
+    test.runFor(4.0);
+
+    EXPECT_GE(test.usedAhead(), 4);
+}
+
+TEST(TerrainTileWarming, LetsGoOfTheEndOfAnInterruptedAnimation) {
+    WarmingTest test;
+    test.map.setTerrainFetchAhead(true);
+    test.loadStart();
+    // Requests ahead that stay on the wire for the length of the test
+    test.fileSource->aheadLatency = 60.0;
+    // It has hardly set off when it is interrupted, so that there is no motion to carry forward
+    AnimationOptions animation(Seconds(4));
+    animation.easing.emplace(1.0, 0.0, 1.0, 0.0);
+    test.map.easeTo(CameraOptions().withCenter(LatLng{testStart.latitude() + 0.1, testStart.longitude()}), animation);
+    test.runFor(0.5);
+    ASSERT_GT(test.fileSource->aheadAlive(), 0u);
+    test.map.cancelTransitions();
+    test.runFor(0.3);
+    EXPECT_EQ(0u, test.fileSource->aheadAlive());
+}
+
+// Too fast for one motion by the frame, and no jump all the same
+TEST(TerrainTileWarming, KeepsTheEndOfAFastAnimationToItsArrival) {
+    WarmingTest test;
+    test.map.setTerrainFetchAhead(true);
+    test.loadStart();
+    test.fileSource->aheadLatency = 60.0;
+    AnimationOptions animation(Milliseconds(500));
+    animation.easing.emplace(0.0, 0.0, 1.0, 1.0);
+    test.map.easeTo(CameraOptions().withCenter(LatLng{testStart.latitude() + 5.0, testStart.longitude()}), animation);
+    test.runFor(1.0);
+    EXPECT_GT(test.fileSource->aheadAlive(), 0u);
+    EXPECT_EQ(0u, test.fileSource->aheadCanceledOnWire);
 }
 
 TEST(TerrainTileWarming, AsksForNothingOutsideASourcesBounds) {
