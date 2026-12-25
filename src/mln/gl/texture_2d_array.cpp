@@ -87,7 +87,7 @@ void Texture2DArray::uploadLayer(uint32_t layer, const void* rgbaData, Size regi
                                      rgbaData));
 
     context.renderingStats().numTextureUpdates++;
-    context.renderingStats().textureUpdateBytes += static_cast<std::size_t>(4 * size.width * size.height);
+    context.renderingStats().textureUpdateBytes += static_cast<std::size_t>(4 * region.width * region.height);
 }
 
 void Texture2DArray::bind(int32_t location, int32_t textureUnit) {

@@ -1040,6 +1040,12 @@ void RenderTerrain::update(RenderOrchestrator& orchestrator,
         {
             float layer = -1.0f;
             if (demTileUsed) {
+                // The layer of the placeholder this DEM tile replaces goes back first, for a full array
+                if (const auto it = groundPlaceholders.find(unwrapped);
+                    it != groundPlaceholders.end() && it->second.arrayLayer) {
+                    demArrayFreeLayers.push_back(*it->second.arrayLayer);
+                    it->second.arrayLayer.reset();
+                }
                 // Pack the DEM into the array for the instanced depth pass only once a mesh tile
                 // binds it: packing every loaded DEM tile let the retained ancestors fill the 64
                 // layers, and mesh tiles left without one drop out of the depth pass (no occlusion
@@ -1674,8 +1680,8 @@ const std::shared_ptr<gfx::Texture2D>& RenderTerrain::getPlaceholderDEMTexture(g
         placeholderDEMTexture->setSamplerConfiguration({.filter = gfx::TextureFilterType::Nearest,
                                                         .wrapU = gfx::TextureWrapType::Clamp,
                                                         .wrapV = gfx::TextureWrapType::Clamp});
-        // A heatmap kernel's tweaker runs after the upload phase, so with no other layer to upload it first the
-        // placeholder would be bound before the backend has it (Vulkan crashes in the descriptor update)
+        // Bound first by a heatmap kernel's tweaker, which runs after the upload phase, it would reach the backend
+        // too late (Vulkan crashes in the descriptor update)
         placeholderDEMTexture->upload();
     } else if (placeholderDEMEncoding != demEncoding) {
         // The unpack vector changed under drawables still bound to the placeholder (the first tile
@@ -1966,6 +1972,10 @@ void RenderTerrain::prepareDepthTarget(PaintParameters& parameters) {
     // the symbols bound to the far-plane placeholder for that frame - permanently so
     // in single-frame renders like the render tests, where terrain occlusion then
     // never engaged.
+    // The stand-ins are made here too, outside any render pass: a heatmap kernel's tweaker asks for them
+    // inside its target's pass, where Vulkan forbids the copy that uploads them.
+    getPlaceholderDEMTexture(parameters.context);
+    getPlaceholderDepthTexture(parameters.context);
     const Size size = parameters.backend.getDefaultRenderable().getSize();
     if (size.isEmpty()) {
         // Early frames can run before the surface has a real size; a degenerate
@@ -2006,6 +2016,10 @@ const std::shared_ptr<gfx::Texture2D>& RenderTerrain::getDepthTexture(gfx::Conte
     if (depthRenderTarget && depthRenderTarget->getTexture() && depthLayerGroup && !depthLayerGroup->empty()) {
         return depthRenderTarget->getTexture();
     }
+    return getPlaceholderDepthTexture(context);
+}
+
+const std::shared_ptr<gfx::Texture2D>& RenderTerrain::getPlaceholderDepthTexture(gfx::Context& context) {
     if (!placeholderDepthTexture) {
         // Far-plane packed depth: symbols compare as visible until the pass runs
         auto image = std::make_shared<PremultipliedImage>(Size{1, 1});
@@ -2389,7 +2403,7 @@ std::optional<uint32_t> RenderTerrain::takeDEMArrayLayer() {
 
 float RenderTerrain::groundPlaceholderArrayLayer(const UnwrappedTileID& tileID) {
     const auto it = groundPlaceholders.find(tileID);
-    // The array takes its size from the first DEM tile packed: with none loaded yet there is no ground
+    // The array takes its size from the first DEM tile packed: with none packed yet there is no array
     // to stand the placeholder on, and the tile is left out as before
     if (it == groundPlaceholders.end() || !demTextureArray || !demTextureArray->valid()) {
         return -1.0f;

@@ -596,6 +596,7 @@ private:
     // the target or the group is new, not on every frame
     const LayerGroupBase* depthLayerGroupAttached = nullptr;
     // See getDepthTexture
+    const std::shared_ptr<gfx::Texture2D>& getPlaceholderDepthTexture(gfx::Context&);
     std::shared_ptr<gfx::Texture2D> placeholderDepthTexture;
 
     // Terrain layer tweaker for UBO updates
