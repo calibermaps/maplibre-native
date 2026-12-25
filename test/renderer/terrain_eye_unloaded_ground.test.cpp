@@ -41,7 +41,7 @@ double rampMeters(double latitude) {
     return std::clamp((rampStartLatitude - latitude) * 100000.0, 0.0, 6000.0);
 }
 
-std::string makeRampDEMTile(const std::string& url) {
+std::string makeRampDEMTile(const std::string& url, double (*metersAt)(double) = rampMeters) {
     // ".../{z}-{x}-{y}.png"
     int z = 0, x = 0, y = 0;
     const auto name = url.substr(url.rfind('/') + 1);
@@ -51,7 +51,7 @@ std::string makeRampDEMTile(const std::string& url) {
     for (uint32_t row = 0; row < demTileSize; ++row) {
         const double mercatorY = (y + (row + 0.5) / demTileSize) / n;
         const double latitude = util::rad2deg(std::atan(std::sinh(M_PI * (1.0 - 2.0 * mercatorY))));
-        const auto encoded = static_cast<uint32_t>(std::lround((rampMeters(latitude) + 10000.0) * 10.0));
+        const auto encoded = static_cast<uint32_t>(std::lround((metersAt(latitude) + 10000.0) * 10.0));
         for (uint32_t col = 0; col < demTileSize; ++col) {
             uint8_t* px = image.data.get() + (row * demTileSize + col) * 4;
             px[0] = static_cast<uint8_t>(encoded >> 16);
@@ -165,6 +165,8 @@ struct ClimbOnASlowLink {
     bool drawingStale = false;
     std::set<std::string> held;
     bool holdNewTiles = false;
+    /// The ground of the tiles sent from now on
+    double (*metersAt)(double) = rampMeters;
     std::vector<Frame> frames;
     std::optional<LatLngAltitude> frameEye;
     LatLng frameCenter;
@@ -181,7 +183,7 @@ struct ClimbOnASlowLink {
                 return std::nullopt;
             }
             Response res;
-            res.data = std::make_shared<std::string>(makeRampDEMTile(resource.url));
+            res.data = std::make_shared<std::string>(makeRampDEMTile(resource.url, metersAt));
             return res;
         };
         // The camera the frame is drawn with, which is the map's unless an old update is drawn again
@@ -373,6 +375,99 @@ TEST(TerrainEyeOverUnloadedGround, AnUpdateSentBeforeTheLiftIsNotDrawnFromInside
     EXPECT_EQ(counts.underClimb, 0) << "frames that draw the climb that arrived standing over the eye";
     EXPECT_EQ(counts.under, 0) << "frames drawn with the eye under the ground drawn there, by up to " << counts.worst
                                << " m";
+}
+
+// The elevation arrives a tile at a time, from the north. Until the eye's own comes, each tile next to it
+// raises the placeholder drawn under the eye: that frame, too, waits until the camera is above it.
+TEST(TerrainEyeOverUnloadedGround, TilesThatArriveAroundTheEyeDoNotRaiseTheGroundOverIt) {
+    ClimbOnASlowLink rig;
+    rig.holdNewTiles = true;
+    rig.map.setGestureInProgress(true);
+    for (int i = 0; i < 40; ++i) {
+        rig.map.moveBy({0, -4});
+        rig.drawFrames(1);
+    }
+    ASSERT_FALSE(rig.held.empty()) << "the pan asked for no tile";
+    rig.frames.clear();
+    rig.drawStaleUpdates = true;
+    for (int i = 0; i < 300 && !rig.held.empty(); ++i) {
+        rig.held.erase(rig.held.begin());
+        rig.drawFrames(4);
+    }
+    rig.drawStaleUpdates = false;
+    rig.map.setGestureInProgress(false);
+    double worst = 0.0;
+    int over = 0;
+    for (const Frame& frame : rig.frames) {
+        if (frame.meshUnderEye && frame.groundUnderEye) {
+            ++over;
+            worst = std::max(worst, *frame.groundUnderEye - frame.eyeAltitude);
+        }
+    }
+    EXPECT_GT(over, 0) << "no frame drew ground under the eye";
+    EXPECT_EQ(worst, 0.0) << "meters the eye was under the ground drawn there";
+}
+
+// The ground that arrives can stand lower than the placeholder the camera was lifted over. The camera
+// keeps its height while the finger is down, as it does when it passes a ridge that has loaded.
+TEST(TerrainEyeOverUnloadedGround, LowerGroundThatArrivesDoesNotDropTheCameraMidDrag) {
+    ClimbOnASlowLink rig;
+    rig.holdNewTiles = true;
+    rig.map.setGestureInProgress(true);
+    for (int i = 0; i < 40; ++i) {
+        rig.map.moveBy({0, -4});
+        rig.drawFrames(1);
+    }
+    ASSERT_FALSE(rig.held.empty()) << "the pan asked for no tile";
+    const auto eye = rig.map.getFreeCameraOptions().getLocation();
+    ASSERT_TRUE(eye && !rig.map.getTerrainElevation(eye->location)) << "the ground under the eye had loaded";
+
+    rig.metersAt = [](double) {
+        return 0.0;
+    };
+    rig.holdNewTiles = false;
+    double lowest = eye->altitude;
+    bool arrived = false;
+    for (int frame = 0; frame < 300 && !arrived; ++frame) {
+        rig.drawFrames(1);
+        lowest = std::min(lowest, rig.eyeAltitude());
+        arrived = rig.map.getTerrainElevation(eye->location).has_value();
+    }
+    ASSERT_TRUE(arrived);
+    rig.drawFrames(10);
+    lowest = std::min(lowest, rig.eyeAltitude());
+    EXPECT_LT(*rig.map.getTerrainElevation(eye->location), eye->altitude - 500.0) << "the ground that arrived is low";
+    EXPECT_GT(lowest, eye->altitude - 0.5) << "the camera dropped with the finger down";
+    rig.map.setGestureInProgress(false);
+}
+
+// A flight's end puts the center on its ground. With the ground under the eye still loading, that took
+// back the height that had kept the eye above the ground drawn there, and the last update of the flight,
+// the one drawn until something else moves the map, had the eye inside the climb.
+TEST(TerrainEyeOverUnloadedGround, AFlightEndsAboveGroundThatIsStillLoading) {
+    ClimbOnASlowLink rig;
+    rig.holdNewTiles = true;
+    bool ended = false;
+    AnimationOptions animation{Milliseconds(300)};
+    animation.transitionFinishFn = [&] {
+        ended = true;
+    };
+    rig.map.easeTo(CameraOptions().withCenter(LatLng{47.28, 11.4041}), animation);
+    double worst = 0.0;
+    int unknown = 0;
+    for (int frame = 0, after = 0; frame < 300 && after < 5; ++frame) {
+        rig.drawFrames(1);
+        after += ended ? 1 : 0;
+        const auto eye = rig.map.getFreeCameraOptions().getLocation();
+        const auto index = rig.map.getTerrainElevationIndex();
+        ASSERT_TRUE(eye && index);
+        const auto ground = index->getElevationAhead(eye->location);
+        unknown += ended && !rig.map.getTerrainElevation(eye->location) ? 1 : 0;
+        worst = std::max(worst, ground ? *ground - eye->altitude : 0.0);
+    }
+    ASSERT_TRUE(ended);
+    EXPECT_GT(unknown, 0) << "the ground under the eye had loaded when the flight ended";
+    EXPECT_EQ(worst, 0.0) << "meters the eye was under the ground drawn there";
 }
 
 // A still image is drawn once everything has loaded, from the camera it was asked for: a renderer that

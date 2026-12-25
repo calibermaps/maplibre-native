@@ -797,6 +797,8 @@ private:
         std::vector<uint8_t> image;
         /// Its heights for the map side (TerrainElevationIndex::DrawnGround)
         std::shared_ptr<const TerrainElevationIndex::Grid> heights;
+        /// Where its edge points with no loaded ground stood in the last frame
+        std::optional<float> mean;
     };
     /// By mesh tile, for the tiles drawn on one
     std::unordered_map<UnwrappedTileID, GroundPlaceholder> groundPlaceholders;

@@ -941,7 +941,8 @@ void RenderTerrain::update(RenderOrchestrator& orchestrator,
         const auto& placedOn = updateParameters->cameraPlacedOn;
         const auto eye = state.getFreeCameraOptions().getLocation();
         const auto ground = eye ? getElevationForLatLng(eye->location) : std::nullopt;
-        if (ground && *ground >= eye->altitude) {
+        // With no elevation under the eye, tiles that arrive around it raise the placeholder drawn there
+        if (eye && (!ground || *ground >= eye->altitude)) {
             for (const auto& tile : loadedDEMTiles(demSource)) {
                 if (!placedOn || !placedOn->hasTile(tile.id)) {
                     heldDEMTiles.insert(tile.id);
@@ -1894,7 +1895,11 @@ void RenderTerrain::updateGroundPlaceholders() {
 
     // Each edge point with no loaded ground stands at the tile's mean
     for (auto& tile : waiting) {
-        const auto mean = static_cast<float>(tile.mean ? *tile.mean : nearbyDEMHeight(tile.id));
+        // (nearbyDEMHeight counts the tiles this frame holds back, so then it stays where it stood)
+        const auto mean = tile.mean                                    ? static_cast<float>(*tile.mean)
+                          : eyeGroundHeld && tile.placeholder->mean ? *tile.placeholder->mean
+                                                                    : static_cast<float>(nearbyDEMHeight(tile.id));
+        tile.placeholder->mean = mean;
         EdgeHeights edges{};
         for (int x = 0; x <= 4; ++x) {
             for (int y = 0; y <= 4; ++y) {

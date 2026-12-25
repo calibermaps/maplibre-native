@@ -156,6 +156,9 @@ void Map::Impl::onUpdate() {
                 applyCenterClamp();
             } else {
                 clampCenterToTerrain(clampedCenterAltitude());
+                // The renderer has reported no height for an eye over ground still loading, so the clamp
+                // took back what kept it above the ground drawn there
+                keepEyeAboveGround();
             }
         }
     }
@@ -428,6 +431,11 @@ void Map::Impl::keepEyeAboveGround() {
         // The height the gesture holds is the one it started at, not the one the eye needed.
         if (!gestureHeldCenterAltitude) {
             gestureHeldCenterAltitude = state.getCenterAltitude();
+        }
+        // Over ground still loading it holds the lift too: elevation that arrives lower than the ground
+        // drawn there would drop the camera onto it in the middle of the gesture.
+        if (!terrainElevationIndex->getElevation(eye->location)) {
+            gestureHeldCenterAltitude = std::max(*gestureHeldCenterAltitude, lifted);
         }
         centerAwaitingTerrainAnchor = true;
         centerAnchorKeepsView = true;

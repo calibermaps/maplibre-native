@@ -243,7 +243,14 @@ std::optional<double> TerrainElevationIndex::getElevationAhead(const LatLng& lat
         return placeholder ? std::optional<double>(*placeholder * exaggeration) : std::nullopt;
     }
     const auto next = getMeshElevation(latLng, false, true);
-    return next ? std::max(*ground, *next * exaggeration) : *ground;
+    double ahead = next ? std::max(*ground, *next * exaggeration) : *ground;
+    if (!getElevation(latLng)) {
+        // Drawn on a placeholder, which the next frame raises to elevation that has loaded around it
+        if (const auto placeholder = getPlaceholderElevation(latLng)) {
+            ahead = std::max(ahead, *placeholder * exaggeration);
+        }
+    }
+    return ahead;
 }
 
 double TerrainElevationIndex::placeholderHeight(const EdgeHeights& edges, double u, double v) {
