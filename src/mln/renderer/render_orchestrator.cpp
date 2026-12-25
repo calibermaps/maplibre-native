@@ -400,7 +400,10 @@ std::unique_ptr<RenderTree> RenderOrchestrator::createRenderTree(
             for (const auto& state : {animationTarget, predicted}) {
                 if (!state) continue;
                 warmingFrame.views.push_back(
-                    {.state = *state, .origin = RenderTerrain::meshTileCapOrigin(*state), .meshTiles = nullptr});
+                    {.state = *state,
+                     .origin = RenderTerrain::meshTileCapOrigin(*state),
+                     .meshTiles = nullptr,
+                     .alsoCover = {}});
             }
         }
         warmingFrame.animationEnded = warmingForAnimation && !animationTarget;
@@ -414,13 +417,14 @@ std::unique_ptr<RenderTree> RenderOrchestrator::createRenderTree(
     // So does the ground under the center, for the center clamp: with the center at sea level
     // over high ground the eye sits just above the slope, the elevated cover keeps little more
     // than the eye's tile, and the clamp never learned the height that would lift the camera.
-    std::vector<LatLng> terrainGroundToKnow;
-    if (terrainEnabled) {
-        if (const auto eye = updateParameters->transformState.getFreeCameraOptions().getLocation()) {
-            terrainGroundToKnow.push_back(eye->location);
+    const auto groundToKnow = [](const TransformState& state) {
+        std::vector<LatLng> positions;
+        if (const auto eye = state.getFreeCameraOptions().getLocation()) {
+            positions.push_back(eye->location);
         }
-        terrainGroundToKnow.push_back(updateParameters->transformState.getLatLng());
-    }
+        positions.push_back(state.getLatLng());
+        return positions;
+    };
 
     const ImageDifference imageDiff = diffImages(imageImpls, updateParameters->images);
     imageImpls = updateParameters->images;
@@ -680,7 +684,7 @@ std::unique_ptr<RenderTree> RenderOrchestrator::createRenderTree(
         tileParameters.coverTileLimit = isDemSource ? 0 : coverTileLimit;
         tileParameters.coverMinZoomReach = terrainEnabled && !isDemSource ? RenderTerrain::sourceMinZoomReach()
                                                                           : std::nullopt;
-        tileParameters.alsoCover = isDemSource ? terrainGroundToKnow : std::vector<LatLng>{};
+        tileParameters.alsoCover = isDemSource ? groundToKnow(updateParameters->transformState) : std::vector<LatLng>{};
         // The tiles the terrain mesh is drawn for: the DEM source covers those and no others
         // (TileParameters::meshTiles). The source is bound first, as its own cover is the first
         // that needs the mesh.
@@ -693,7 +697,9 @@ std::unique_ptr<RenderTree> RenderOrchestrator::createRenderTree(
         }
         for (auto& view : warmingFrame.views) {
             view.meshTiles = nullptr;
+            view.alsoCover.clear();
             if (!isDemSource) continue;
+            view.alsoCover = groundToKnow(view.state);
             const auto aheadCover = renderTerrain->computeMeshCover(view.state, updateParameters);
             view.meshTiles = std::make_shared<const std::vector<UnwrappedTileID>>(aheadCover.begin(), aheadCover.end());
         }

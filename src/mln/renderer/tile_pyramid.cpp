@@ -66,6 +66,26 @@ std::vector<OverscaledTileID> demTilesOfMesh(const std::vector<UnwrappedTileID>&
     }
     return tiles;
 }
+
+// Adds to a cover the tile over each position it leaves out, at the cover's finest zoom.
+void coverPositions(std::vector<OverscaledTileID>& cover,
+                    const std::vector<LatLng>& positions,
+                    const int32_t idealZoom,
+                    const int32_t tileZoom) {
+    for (const auto& position : positions) {
+        const auto at = Projection::project(position, idealZoom);
+        const UnwrappedTileID unwrapped(static_cast<uint8_t>(idealZoom),
+                                        static_cast<int64_t>(std::floor(at.x)),
+                                        static_cast<int64_t>(std::floor(at.y)));
+        const OverscaledTileID extra(static_cast<uint8_t>(tileZoom), unwrapped.wrap, unwrapped.canonical);
+        if (std::none_of(cover.begin(), cover.end(), [&](const OverscaledTileID& tile) {
+                return tile.wrap == extra.wrap &&
+                       (tile.canonical == extra.canonical || extra.canonical.isChildOf(tile.canonical));
+            })) {
+            cover.push_back(extra);
+        }
+    }
+}
 } // namespace
 
 TilePyramid::TilePyramid(const TaggedScheduler& threadPool_)
@@ -234,20 +254,7 @@ void TilePyramid::update(const std::vector<Immutable<style::LayerProperties>>& l
             std::erase_if(panTiles, [&](const OverscaledTileID& id) { return !drawnFrom.contains(id.toUnwrapped()); });
         }
 
-        // The tile over each position the cover leaves out, at the cover's finest zoom.
-        for (const auto& position : parameters.alsoCover) {
-            const auto at = Projection::project(position, idealZoom);
-            const UnwrappedTileID unwrapped(static_cast<uint8_t>(idealZoom),
-                                            static_cast<int64_t>(std::floor(at.x)),
-                                            static_cast<int64_t>(std::floor(at.y)));
-            const OverscaledTileID extra(static_cast<uint8_t>(tileZoom), unwrapped.wrap, unwrapped.canonical);
-            if (std::none_of(idealTiles.begin(), idealTiles.end(), [&](const OverscaledTileID& tile) {
-                    return tile.wrap == extra.wrap &&
-                           (tile.canonical == extra.canonical || extra.canonical.isChildOf(tile.canonical));
-                })) {
-                idealTiles.push_back(extra);
-            }
-        }
+        coverPositions(idealTiles, parameters.alsoCover, idealZoom, tileZoom);
     }
 
     if (parameters.coverTileLimit > 0) {
@@ -581,6 +588,7 @@ void TilePyramid::updateWarming(const TileParameters& parameters,
             if (view.meshTiles && !view.meshTiles->empty()) {
                 cover = demTilesOfMesh(*view.meshTiles, zoomRange, tileZoom, aheadCover.tileLodOrigin);
             }
+            coverPositions(cover, view.alsoCover, idealZoom, tileZoom);
             if (parameters.coverTileLimit > 0) {
                 util::keepNearestTiles(cover, parameters.coverTileLimit, view.origin);
             }

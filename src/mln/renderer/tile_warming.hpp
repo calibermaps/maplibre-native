@@ -55,6 +55,8 @@ struct TileWarmingFrame {
         std::array<double, 2> origin;
         /// For the terrain's DEM source: the mesh cover of `state` (TileParameters::meshTiles).
         std::shared_ptr<const std::vector<UnwrappedTileID>> meshTiles;
+        /// For the terrain's DEM source: TileParameters::alsoCover of `state`.
+        std::vector<LatLng> alsoCover;
     };
     /// Where the camera is expected to be: the view a running camera animation ends at, whose tiles
     /// are asked for first, and CameraPredictor's, for the way there. Empty when the camera is
