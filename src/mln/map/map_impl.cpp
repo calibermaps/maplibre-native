@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace mln {
 
@@ -122,11 +123,13 @@ void Map::Impl::onUpdate() {
 
     TimePoint timePoint = mode == MapMode::Continuous ? Clock::now() : Clock::time_point::max();
 
+    // An animation's last frame moves the camera too, though none runs after it
+    const bool cameraMoving = transform.inTransition() || transform.isGestureInProgress();
     transform.updateTransitions(timePoint);
 
     // The eye goes over the ground in the update that moves the camera: a pan, a jump or an animation
     // would otherwise draw a frame from inside the mountain before the renderer reports the ground.
-    keepEyeAboveGround();
+    keepEyeAboveGround(cameraMoving);
 
     // Terrain removed: a centre that gestures anchored on it (or the clamp held there) would stay
     // up to kilometres above the now flat map, and pans, tile cover and label placement would
@@ -398,8 +401,12 @@ void Map::Impl::onDidFinishRenderingMap() {
     }
 };
 
-void Map::Impl::keepEyeAboveGround() {
-    if (!centerClampedToGround || !terrainElevationIndex || !style->impl->getTerrain()) {
+void Map::Impl::keepEyeAboveGround(bool cameraMoving) {
+    // Unclamped, the center keeps its own height (sea level unless a gesture anchored it), and at a
+    // steep pitch the eye sits so little above it that a turn swings the eye into the higher ground
+    // around. A moving camera is kept out of the terrain clamped or not; one the app put somewhere is
+    // left there.
+    if ((!centerClampedToGround && !cameraMoving) || !terrainElevationIndex || !style->impl->getTerrain()) {
         return;
     }
     // By the ground the map holds for where the eye is now, not the height the renderer last
@@ -428,9 +435,19 @@ void Map::Impl::keepEyeAboveGround() {
         centerAwaitingTerrainAnchor = true;
         centerAnchorKeepsView = true;
         transform.liftCenterAltitude(lifted);
-    } else if (transform.liftCenterAltitude(lifted) && transform.inTransition()) {
-        // An animation that is not a fling owns the camera: its end anchors the center.
-        centerAwaitingTerrainAnchor = true;
+    } else {
+        const double before = state.getCenterAltitude();
+        if (!transform.liftCenterAltitude(lifted)) {
+            return;
+        }
+        if (!centerClampedToGround) {
+            // Raised again before anything lowered it: still from the height before the first lift
+            eyeLift = EyeLift{.from = eyeLift && eyeLift->to == before ? eyeLift->from : before, .to = lifted};
+        }
+        if (transform.inTransition()) {
+            // An animation that is not a fling owns the camera: its end anchors the center.
+            centerAwaitingTerrainAnchor = true;
+        }
     }
 }
 
@@ -447,6 +464,13 @@ void Map::Impl::noteCameraSet(bool fling) {
     anchorPassesLeft = 0;
     centerSettledBesideACliff = false;
     transitionIsFling = fling;
+    // A gesture goes on from the view on screen; any other camera starts from the center before the lift.
+    // An altitude set since (an anchor's, the app's own) is not the lift's, and stays.
+    const auto lift = std::exchange(eyeLift, std::nullopt);
+    if (lift && !centerClampedToGround && !transform.isGestureInProgress() &&
+        transform.getState().getCenterAltitude() == lift->to) {
+        transform.jumpTo(CameraOptions().withCenterAltitude(lift->from));
+    }
 }
 
 void Map::Impl::anchorCenterOnTerrain() {

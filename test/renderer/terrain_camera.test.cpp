@@ -1039,6 +1039,80 @@ TEST(TerrainCamera, EyeStaysAboveTheSlopeRisingTowardsTheCamera) {
     EXPECT_GE(location->altitude, ground + 5.0) << "eye altitude " << location->altitude << " over ground " << ground;
 }
 
+// Turning at a steep pitch round a center that is not clamped to the ground (the default) swung the
+// eye into the higher ground around it: the eye sits only a little above the sea-level center, and
+// the clearance that lifts it ran only with the clamp on, so the map drew from inside the mountain
+// until the turn carried the eye out again. A moving camera is kept out of the terrain clamped or not;
+// a camera whose eye is clear is left where it is, and the next one set starts without the lift.
+TEST(TerrainCamera, TurningAtASteepPitchKeepsTheEyeAboveTheGroundWithoutTheClamp) {
+    util::RunLoop loop;
+    auto fileSource = std::make_shared<StubFileSource>(ResourceOptions::Default(), ClientOptions());
+    fileSource->tileResponse = [](const Resource& resource) {
+        Response res;
+        res.data = std::make_shared<std::string>(makeRampDEMTile(resource.url));
+        return res;
+    };
+    HeadlessFrontend frontend{halfPhone, 1};
+    MapAdapter map(frontend,
+                   MapObserver::nullObserver(),
+                   fileSource,
+                   MapOptions().withMapMode(MapMode::Continuous).withSize(frontend.getSize()));
+    ASSERT_FALSE(map.getCenterClampedToGround());
+    map.setBounds(BoundOptions().withMaxPitch(85.0));
+    map.getStyle().loadJSON(rampStyle);
+    const auto pump = [&](std::chrono::milliseconds duration, const std::function<void()>& each = nullptr) {
+        const auto end = std::chrono::steady_clock::now() + duration;
+        while (std::chrono::steady_clock::now() < end) {
+            loop.runOnce();
+            if (each) {
+                each();
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(8));
+        }
+    };
+    const auto eye = [&] {
+        const auto location = map.getFreeCameraOptions().getLocation();
+        EXPECT_TRUE(location.has_value());
+        return location.value_or(LatLngAltitude{});
+    };
+    const auto clearance = [&] {
+        const auto location = eye();
+        return location.altitude - rampMeters(location.location.latitude());
+    };
+
+    // The center on the ridge line, looking south at the climb: the eye is over the flat ground.
+    map.jumpTo(CameraOptions()
+                   .withCenter(LatLng{rampStartLatitude, 11.4041})
+                   .withZoom(11.0)
+                   .withPitch(85.0)
+                   .withBearing(180.0));
+    pump(std::chrono::milliseconds(2000));
+    ASSERT_GT(clearance(), 0.0) << "the eye starts over the flat ground";
+    EXPECT_NEAR(map.getCameraOptions({}).centerAltitude.value_or(0.0), 0.0, 0.001) << "the clear eye moved";
+
+    // Turn to look north, as an app's animated turn does: the eye swings round over the climb. Measured
+    // against the ground as drawn, from the DEM tiles loaded, where the map holds one under the eye.
+    map.easeTo(CameraOptions().withBearing(0.0), AnimationOptions(Milliseconds(2000)));
+    double lowest = std::numeric_limits<double>::infinity();
+    int measured = 0;
+    pump(std::chrono::milliseconds(3000), [&] {
+        const auto location = eye();
+        if (const auto ground = map.getTerrainElevation(location.location)) {
+            lowest = std::min(lowest, location.altitude - *ground);
+            ++measured;
+        }
+    });
+    ASSERT_GT(measured, 0) << "the map held no ground under the eye during the turn";
+    EXPECT_GT(lowest, 0.0) << "the eye went this far under the drawn ground during the turn";
+    EXPECT_GE(clearance(), 5.0) << "the eye is under the ground where the turn ended";
+    EXPECT_GT(rampMeters(eye().location.latitude()), 1000.0) << "the eye ended over the climb";
+
+    // The lift belonged to that view: the next camera is at the center's own height
+    map.jumpTo(CameraOptions().withCenter(LatLng{47.6, 11.4041}).withPitch(60.0));
+    pump(std::chrono::milliseconds(500));
+    EXPECT_NEAR(map.getCameraOptions({}).centerAltitude.value_or(0.0), 0.0, 0.001);
+}
+
 // A drag over relief keeps the camera at the height it started at, as gl-js's elevationFreeze
 // does: the clamp following the ground under the center moved the camera up and down with every
 // ridge and valley the drag passed. When the gesture ends, the center goes onto the ground
