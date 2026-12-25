@@ -392,6 +392,7 @@ void Renderer::Impl::render(const RenderTree& renderTree, const std::shared_ptr<
         // on any transition (e.g. a single label fading in).
         const bool terrainActive = orchestrator.getRenderTerrain() != nullptr;
         bool drapedContentChanged = true;
+        std::unordered_map<const LayerGroupBase*, std::size_t> drapedDrawableIDs;
         if (terrainActive) {
             const int32_t zoomLevel = static_cast<int32_t>(parameters.state.getZoom());
             // Single pass over all draped drawables: fold each covering-tile hash into the
@@ -422,10 +423,13 @@ void Renderer::Impl::render(const RenderTree& renderTree, const std::shared_ptr<
                 // bake until something else invalidated it.
                 const auto found = layerIdentities.find(layerGroup.getName());
                 const std::uintptr_t layerIdentity = found != layerIdentities.end() ? found->second : 0;
+                // The drawables themselves, for the tweakers alone: see skipDrapedTweaker below.
+                std::size_t& drawableIDs = drapedDrawableIDs[&layerGroup];
                 static_cast<TileLayerGroup&>(layerGroup).visitDrawables([&](const gfx::Drawable& drawable) {
                     if (!drawable.getEnabled() || !drawable.getTileID()) {
                         return;
                     }
+                    util::hash_combine(drawableIDs, drawable.getID().id());
                     const UnwrappedTileID tile = drawable.getTileID()->toUnwrapped();
                     std::size_t h = 0;
                     util::hash_combine(h, tile.wrap);
@@ -507,13 +511,21 @@ void Renderer::Impl::render(const RenderTree& renderTree, const std::shared_ptr<
             // cached drape texture is not re-rendered this frame, and drapes are
             // camera-independent (tile-local matrix), so the recomputed per-drawable camera
             // UBOs would go unused. A real change moves the signature and re-runs the tweaker
-            // the same frame the drape re-renders, keeping the two consistent.
-            const bool skipDrapedTweaker = terrainActive && !drapedContentChanged && layerGroup.shouldRenderToTerrain();
+            // the same frame the drape re-renders, keeping the two consistent. Not when the group's
+            // drawables were rebuilt with the same content (an image source's are on every frame):
+            // they are not tweaked yet, and a tile that enters the cover this frame bakes with them.
+            const auto ids = drapedDrawableIDs.find(&layerGroup);
+            const auto lastIDs = lastDrapedDrawableIDs.find(&layerGroup);
+            const bool rebuilt = ids != drapedDrawableIDs.end() &&
+                                 (lastIDs == lastDrapedDrawableIDs.end() || lastIDs->second != ids->second);
+            const bool skipDrapedTweaker = terrainActive && !drapedContentChanged && !rebuilt &&
+                                           layerGroup.shouldRenderToTerrain();
             if (!skipDrapedTweaker) {
                 layerGroup.runTweakers(renderTree, parameters);
             }
             parameters.currentLayer++;
         });
+        lastDrapedDrawableIDs = std::move(drapedDrawableIDs);
 
         // Run terrain tweaker if terrain is enabled
         if (auto* terrain = orchestrator.getRenderTerrain()) {
