@@ -19,6 +19,7 @@
 #include <mln/util/chrono.hpp>
 #include <mln/util/client_options.hpp>
 #include <mln/util/image.hpp>
+#include <mln/util/projection.hpp>
 #include <mln/util/run_loop.hpp>
 #include <mln/util/unitbezier.hpp>
 
@@ -344,6 +345,7 @@ struct Camera {
     double east = 0;
     double zoom = 15.6;
     double bearing = 0;
+    double pitch = 60;
 };
 
 // Screen points per second to metres per second at the start
@@ -438,7 +440,7 @@ public:
                        .withCenter(LatLng{latitude, longitude})
                        .withZoom(camera.zoom)
                        .withBearing(camera.bearing)
-                       .withPitch(60.0));
+                       .withPitch(camera.pitch));
     }
 
     void turnLoop() {
@@ -454,7 +456,7 @@ public:
 
     /// The start view, loaded over a fast link; then the counts start from nothing.
     void loadStart(double atMost = 20.0) {
-        jumpTo(Camera{});
+        jumpTo(start);
         const double began = monotonicSeconds();
         double quietSince = -1;
         while (monotonicSeconds() - began < atMost) {
@@ -479,7 +481,9 @@ public:
         const double began = monotonicSeconds();
         double t = 0;
         while (t < seconds) {
-            jumpTo(Camera{.north = travelled + speed * t});
+            Camera camera = start;
+            camera.north += travelled + speed * t;
+            jumpTo(camera);
             turnLoop();
             if (during) during(t);
             t = monotonicSeconds() - began;
@@ -498,6 +502,7 @@ public:
     std::shared_ptr<LinkFileSource> fileSource = std::make_shared<LinkFileSource>();
     HeadlessFrontend frontend{Size{393, 852}, 1};
     MapAdapter map;
+    Camera start;
 
 private:
     TileWarmingOptions savedOptions = tileWarmingOptions();
@@ -645,6 +650,41 @@ TEST(TerrainTileWarming, FetchesWhatAPanIsHeadingForOnce) {
         EXPECT_FALSE(stats.viewFetched) << url;
     }
     EXPECT_GT(used, 0u);
+}
+
+// The elevation under the camera's eye keeps the eye above the ground, and looking almost level the
+// view does not show that ground.
+TEST(TerrainTileWarming, FetchesTheGroundTheEyeWillBeOver) {
+    WarmingTest test;
+    test.map.setCenterClampedToGround(true);
+    // Looking east and going north, the eye goes over ground that was never in view
+    test.start.bearing = 90.0;
+    test.start.pitch = 85.0;
+    test.map.setTerrainFetchAhead(true);
+    test.loadStart();
+    test.fileSource->latency = 0.3;
+
+    std::set<std::string> under;
+    test.pan(6.0, [&](double) {
+        const auto eye = test.map.getFreeCameraOptions().getLocation();
+        ASSERT_TRUE(eye);
+        constexpr int demMaxZoom = 17;
+        const auto at = Projection::project(eye->location, demMaxZoom);
+        under.insert("http://example.com/dem/" + std::to_string(demMaxZoom) + "-" +
+                     std::to_string(static_cast<int>(at.x)) + "-" + std::to_string(static_cast<int>(at.y)) + ".png");
+    });
+
+    size_t needed = 0;
+    size_t aheadUsed = 0;
+    for (const auto& url : under) {
+        const auto it = test.fileSource->tiles.find(url);
+        if (it == test.fileSource->tiles.end() || it->second.ready < 0) continue;
+        if (it->second.viewFetched || it->second.aheadUsed) ++needed;
+        if (it->second.aheadUsed) ++aheadUsed;
+    }
+    EXPECT_GE(needed, 3u);
+    // Not all of them: the eye comes to the first soon after the start
+    EXPECT_GE(aheadUsed, 2u) << needed;
 }
 
 TEST(TerrainTileWarming, NoneWithoutACacheToFetchInto) {
