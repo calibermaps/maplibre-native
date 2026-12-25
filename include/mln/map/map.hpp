@@ -260,6 +260,7 @@ public:
     /// ahead is drawn. Default is off. No effect when terrain is not enabled, in a map that is not
     /// continuous, or with a file source that has no cache. Do not use it with an ambient cache size
     /// of 0, which would have each tile downloaded twice.
+    /// While an animated move runs (easeTo, flyTo), the tiles of the view it ends at are fetched too.
     void setTerrainFetchAhead(bool enabled);
     bool getTerrainFetchAhead() const;
 

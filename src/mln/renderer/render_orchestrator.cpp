@@ -392,16 +392,20 @@ std::unique_ptr<RenderTree> RenderOrchestrator::createRenderTree(
                                      : std::clamp(1.5 * tileWarmingShared->roundTripSeconds + 0.3,
                                                   TileWarmingOptions::shortestLookAhead,
                                                   TileWarmingOptions::longestLookAhead);
-        warmingFrame.state = cameraPredictor.predict(
+        const auto predicted = cameraPredictor.predict(
             updateParameters->transformState, updateParameters->timePoint, lookAhead);
-        warmingFrame.jumped = cameraPredictor.jumped();
-        if (warmingFrame.state &&
-            updateParameters->transformState.getPitch() > util::deg2rad(warmingOptions.maxPitchDegrees)) {
-            warmingFrame.state.reset();
+        // An animation's end view is known, however far or fast the camera goes: that is no jump
+        const auto& animationTarget = updateParameters->transitionTargetState;
+        if (updateParameters->transformState.getPitch() <= util::deg2rad(warmingOptions.maxPitchDegrees)) {
+            for (const auto& state : {animationTarget, predicted}) {
+                if (!state) continue;
+                warmingFrame.views.push_back(
+                    {.state = *state, .origin = RenderTerrain::meshTileCapOrigin(*state), .meshTiles = nullptr});
+            }
         }
-        if (warmingFrame.state) {
-            warmingFrame.origin = RenderTerrain::meshTileCapOrigin(*warmingFrame.state);
-        }
+        warmingFrame.animationEnded = warmingForAnimation && !animationTarget;
+        warmingForAnimation = animationTarget.has_value();
+        warmingFrame.jumped = cameraPredictor.jumped() && !animationTarget && !warmingFrame.animationEnded;
         tileParameters.warming = &warmingFrame;
     }
 
@@ -687,11 +691,11 @@ std::unique_ptr<RenderTree> RenderOrchestrator::createRenderTree(
             tileParameters.meshTiles = std::make_shared<const std::vector<UnwrappedTileID>>(meshCover.begin(),
                                                                                             meshCover.end());
         }
-        warmingFrame.meshTiles = nullptr;
-        if (isDemSource && warmingFrame.state) {
-            const auto aheadCover = renderTerrain->computeMeshCover(*warmingFrame.state, updateParameters);
-            warmingFrame.meshTiles = std::make_shared<const std::vector<UnwrappedTileID>>(aheadCover.begin(),
-                                                                                          aheadCover.end());
+        for (auto& view : warmingFrame.views) {
+            view.meshTiles = nullptr;
+            if (!isDemSource) continue;
+            const auto aheadCover = renderTerrain->computeMeshCover(view.state, updateParameters);
+            view.meshTiles = std::make_shared<const std::vector<UnwrappedTileID>>(aheadCover.begin(), aheadCover.end());
         }
         tileParameters.leaveOutEmptyTiles = terrainEnabled && !isDemSource && RenderTerrain::leavesOutEmptyTiles();
 

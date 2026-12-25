@@ -82,6 +82,9 @@ public:
     // The center a running camera animation is headed for (Transform::getTransitionTargetCenter):
     // the renderer reports the ground there so the map can ease the center's height to it.
     std::optional<LatLng> transitionTargetCenter;
+    // The view a running camera animation ends at (Transform::getTransitionTargetState), for the
+    // tiles fetched ahead of it; only with terrainFetchAhead.
+    std::optional<TransformState> transitionTargetState;
 };
 
 } // namespace mln

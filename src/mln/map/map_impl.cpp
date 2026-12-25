@@ -171,6 +171,12 @@ void Map::Impl::onUpdate() {
     renderedLowestGround = lowestDrawnGround();
     transformState.setLowestGround(renderedLowestGround);
 
+    std::optional<TransformState> transitionTargetState;
+    if (terrainFetchAhead) {
+        transitionTargetState = transform.getTransitionTargetState();
+        if (transitionTargetState) transitionTargetState->setLowestGround(renderedLowestGround);
+    }
+
     UpdateParameters params = {.styleLoaded = style->impl->isLoaded(),
                                .mode = mode,
                                .pixelRatio = pixelRatio,
@@ -208,7 +214,8 @@ void Map::Impl::onUpdate() {
                                .debugAboveGroundLog = debugAboveGroundLog,
                                .transitionTargetCenter = centerClampedToGround && !transitionIsFling
                                                              ? transform.getTransitionTargetCenter()
-                                                             : std::nullopt};
+                                                             : std::nullopt,
+                               .transitionTargetState = std::move(transitionTargetState)};
 
     rendererFrontend.update(std::make_shared<UpdateParameters>(std::move(params)));
 }

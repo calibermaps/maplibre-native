@@ -119,6 +119,8 @@ public:
     /// The center a running ease or flight is headed for, while the center altitude it ends at may
     /// still move (retargetTransitionCenterAltitude); empty otherwise.
     std::optional<LatLng> getTransitionTargetCenter() const;
+    /// The view a running animation ends at, as its last frame will set it; empty without one.
+    std::optional<TransformState> getTransitionTargetState();
     /// Moves the center altitude a running ease or flight ends at, keeping this frame's altitude
     /// where it is, as gl-js's Camera._updateElevation does when the ground under the target
     /// becomes known. Inert without such a transition, or when its camera set the center altitude.
