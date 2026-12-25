@@ -1098,6 +1098,9 @@ void RenderTerrain::update(RenderOrchestrator& orchestrator,
         }
     }
     updateGroundPlaceholders();
+    if (eyeGroundHeld) {
+        updateGroundPlaceholders(/*next=*/true);
+    }
 
     // What each mesh tile still waiting for its own DEM tile is drawn on, for the map's heights
     // (updateElevationIndex); one on its own DEM tile is what the index takes a tile it is not told
@@ -1115,6 +1118,7 @@ void RenderTerrain::update(RenderOrchestrator& orchestrator,
                 continue;
             }
             ground.placeholder = placeholder->second.heights;
+            ground.nextPlaceholder = placeholder->second.nextHeights;
         } else {
             const int levelsUp = id.canonical.z - built->second.demZoom;
             const int64_t x = static_cast<int64_t>(id.wrap) * (int64_t{1} << id.canonical.z) + id.canonical.x;
@@ -1787,7 +1791,7 @@ const std::shared_ptr<gfx::Texture2D>& RenderTerrain::groundPlaceholderTexture(g
     return placeholder.texture;
 }
 
-void RenderTerrain::updateGroundPlaceholders() {
+void RenderTerrain::updateGroundPlaceholders(bool next) {
     std::erase_if(groundPlaceholders, [&](const auto& placeholder) {
         const auto& id = placeholder.first;
         const auto drawn = tilesWithDrawables.find(OverscaledTileID(id.canonical.z, id.wrap, id.canonical));
@@ -1801,7 +1805,7 @@ void RenderTerrain::updateGroundPlaceholders() {
     std::unordered_map<UnwrappedTileID, const DEMData*> loaded;
     int maxZoom = -1;
     for (const auto& tile : loadedDEMTiles(demSource)) {
-        if (heldDEMTiles.contains(tile.id)) {
+        if (!next && heldDEMTiles.contains(tile.id)) {
             continue; // not drawn yet (update)
         }
         loaded.emplace(tile.id, tile.data);
@@ -1896,19 +1900,16 @@ void RenderTerrain::updateGroundPlaceholders() {
     // Each edge point with no loaded ground stands at the tile's mean
     for (auto& tile : waiting) {
         // (nearbyDEMHeight counts the tiles this frame holds back, so then it stays where it stood)
-        const auto mean = tile.mean                                    ? static_cast<float>(*tile.mean)
-                          : eyeGroundHeld && tile.placeholder->mean ? *tile.placeholder->mean
-                                                                    : static_cast<float>(nearbyDEMHeight(tile.id));
-        tile.placeholder->mean = mean;
+        const bool stays = eyeGroundHeld && !next && tile.placeholder->mean;
+        const auto mean = tile.mean ? static_cast<float>(*tile.mean)
+                          : stays   ? *tile.placeholder->mean
+                                    : static_cast<float>(nearbyDEMHeight(tile.id));
         EdgeHeights edges{};
         for (int x = 0; x <= 4; ++x) {
             for (int y = 0; y <= 4; ++y) {
                 edges[x][y] = tile.ground[x][y].value_or(mean);
             }
         }
-        // Packed under the unpack vector in force, so a new encoding (see getPlaceholderDEMTexture)
-        // changes the texels too
-        auto image = std::make_shared<PremultipliedImage>(placeholderImage(edges, placeholderGrid, demEncoding));
         auto& placeholder = *tile.placeholder;
         // The same heights for the map side: grid pixel i is texel i + 2, at (i + 0.5) / placeholderGrid
         std::vector<float> heights;
@@ -1919,10 +1920,20 @@ void RenderTerrain::updateGroundPlaceholders() {
                     edges, (x + 0.5) / placeholderGrid, (y + 0.5) / placeholderGrid)));
             }
         }
+        if (next) {
+            placeholder.nextHeights = std::make_shared<const TerrainElevationIndex::Grid>(placeholderGrid,
+                                                                                          std::move(heights));
+            continue;
+        }
+        placeholder.mean = mean;
+        placeholder.nextHeights.reset();
         if (!placeholder.heights || placeholder.heights->heights != heights) {
             placeholder.heights = std::make_shared<const TerrainElevationIndex::Grid>(placeholderGrid,
                                                                                       std::move(heights));
         }
+        // Packed under the unpack vector in force, so a new encoding (see getPlaceholderDEMTexture)
+        // changes the texels too
+        auto image = std::make_shared<PremultipliedImage>(placeholderImage(edges, placeholderGrid, demEncoding));
         if (!std::equal(placeholder.image.begin(),
                         placeholder.image.end(),
                         image->data.get(),

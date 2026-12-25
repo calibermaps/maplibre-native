@@ -671,13 +671,13 @@ void Map::Impl::applyCenterClamp() {
         centerAnchorKeepsView = true;
         anchorPassesLeft = 0;
         centerSettledBesideACliff = false;
-        target = std::max(*gestureHeldCenterAltitude, eyeClearCenterAltitude());
         // Over ground whose elevation has not loaded, the height the eye clearance had lifted the camera
-        // to stays: the eye is above the ground drawn there (keepEyeAboveGround), and a height for
-        // ground left behind would take it down into it.
+        // to is held too: the eye is above the ground drawn there (keepEyeAboveGround), a height for
+        // ground left behind would take it down into it, and lower ground that arrives would drop it.
         if (std::isnan(terrainEyeElevation)) {
-            target = std::max(target, transform.getState().getCenterAltitude());
+            gestureHeldCenterAltitude = std::max(*gestureHeldCenterAltitude, transform.getState().getCenterAltitude());
         }
+        target = std::max(*gestureHeldCenterAltitude, eyeClearCenterAltitude());
     } else {
         if (std::isnan(terrainCenterElevation)) {
             // The eye's height can be reported before the center's: leave the camera until then.

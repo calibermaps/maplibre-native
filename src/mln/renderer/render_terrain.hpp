@@ -784,7 +784,8 @@ private:
     /// edge point with none stands at the mean of the tile's others; a tile with none at all at the
     /// mean of the waiting tiles around it that have a height, so a stretch of waiting tiles stands
     /// at the height of the ground at its edge; otherwise at nearbyDEMHeight.
-    void updateGroundPlaceholders();
+    /// With `next`, only their heights for the map side as they will be once the held DEM tiles are drawn
+    void updateGroundPlaceholders(bool next = false);
     /// The middle of the range of the loaded DEM inside a tile's ancestors up to three zoom levels
     /// above it, or 0. Not further: the z0 range spans every place the map has been, so a view
     /// reached by a jump from the Alps would stand at 2.6 km, over the camera.
@@ -797,6 +798,8 @@ private:
         std::vector<uint8_t> image;
         /// Its heights for the map side (TerrainElevationIndex::DrawnGround)
         std::shared_ptr<const TerrainElevationIndex::Grid> heights;
+        /// The same once the DEM tiles this frame holds back are drawn; empty when it holds none
+        std::shared_ptr<const TerrainElevationIndex::Grid> nextHeights;
         /// Where its edge points with no loaded ground stood in the last frame
         std::optional<float> mean;
     };

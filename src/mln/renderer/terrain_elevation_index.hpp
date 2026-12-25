@@ -57,6 +57,8 @@ public:
     struct DrawnGround {
         std::optional<UnwrappedTileID> dem;
         std::shared_ptr<const Grid> placeholder;
+        /// The placeholder once the DEM tiles this frame held back are drawn, in a frame that held any
+        std::shared_ptr<const Grid> nextPlaceholder;
         bool operator==(const DrawnGround&) const = default;
     };
 
@@ -95,10 +97,10 @@ public:
     bool hasTile(const UnwrappedTileID& id) const { return findExactTile(id) != nullptr; }
     /// The higher of getDrawnElevation and the ground the mesh draws at `latLng` once it takes the deepest
     /// loaded DEM tile: a mesh tile still drawn on a placeholder or an ancestor takes it in a later
-    /// frame, so a camera kept above this is above the ground of this frame and of that one. The same goes
-    /// for a placeholder that rises to the loaded ground around it. Where neither is known, the placeholder a mesh tile of the deepest drawn zoom would stand on there,
-    /// from the loaded ground around it: the ground under a moving eye is often drawn first in the
-    /// frame the eye reaches it.
+    /// frame, so a camera kept above this is above the ground of this frame and of that one. The same
+    /// goes for a placeholder that rises with the loaded ground around it. Where neither is known, the
+    /// placeholder a mesh tile of the deepest drawn zoom would stand on there, from the loaded ground
+    /// around it: the ground under a moving eye is often drawn first in the frame the eye reaches it.
     std::optional<double> getElevationAhead(const LatLng& latLng) const;
 
     float getExaggeration() const { return exaggeration; }

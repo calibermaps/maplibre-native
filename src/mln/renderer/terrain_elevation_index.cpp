@@ -153,7 +153,8 @@ std::optional<double> TerrainElevationIndex::getMeshElevation(const LatLng& latL
             return std::nullopt; // no elevation has loaded there
         }
         if (binding != drawn.end() && binding->second.placeholder) {
-            grid = binding->second.placeholder.get();
+            const auto& next = binding->second.nextPlaceholder;
+            grid = !asDrawn && next ? next.get() : binding->second.placeholder.get();
             inDEM = {world.x - tileX, world.y - tileY};
         } else {
             if (binding != drawn.end() && binding->second.dem) {
@@ -243,14 +244,7 @@ std::optional<double> TerrainElevationIndex::getElevationAhead(const LatLng& lat
         return placeholder ? std::optional<double>(*placeholder * exaggeration) : std::nullopt;
     }
     const auto next = getMeshElevation(latLng, false, true);
-    double ahead = next ? std::max(*ground, *next * exaggeration) : *ground;
-    if (!getElevation(latLng)) {
-        // Drawn on a placeholder, which the next frame raises to elevation that has loaded around it
-        if (const auto placeholder = getPlaceholderElevation(latLng)) {
-            ahead = std::max(ahead, *placeholder * exaggeration);
-        }
-    }
-    return ahead;
+    return next ? std::max(*ground, *next * exaggeration) : *ground;
 }
 
 double TerrainElevationIndex::placeholderHeight(const EdgeHeights& edges, double u, double v) {
