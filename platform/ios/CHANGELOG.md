@@ -7,6 +7,7 @@ MapLibre welcomes participation and contributions from everyone. Please read [`M
 ### Features
 
 - Add `MLNPluginTypeStyleLayer` for layers of a type that a plugin registers through the C plugin API, such as `gltf`. `MLNStyle` returns one for such a layer from the style JSON, and `-initWithIdentifier:type:source:error:` creates one to add at runtime. Set its properties by their style-spec names with `-setValue:forStyleProperty:error:`. Errors are reported with the new `MLNErrorCodeInvalidStyleLayer` ([#5287](https://github.com/maplibre/maplibre-native/pull/5287)).
+- Add `NSExpression.elevationVariableExpression`. The `$elevation` variable now maps to the `elevation` expression operator, which `color-relief-color` needs, instead of an undefined `var`. An app that gives its own `MLN_LET` variable the name `elevation` has to rename it.
 
 ## 7.1.0
 
