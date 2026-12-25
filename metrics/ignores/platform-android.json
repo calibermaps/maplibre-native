@@ -15,5 +15,6 @@
     "render-tests/regressions/mapbox-gl-js#5978": "Needs to be investigated and fixed.",
     "render-tests/sprites/1x-screen-2x-pattern": "Needs to be investigated and fixed.",
     "render-tests/text-field/formatted-images": "Needs to be investigated and fixed.",
-    "render-tests/symbol-visibility/visible": "Needs to be investigated and fixed."
+    "render-tests/symbol-visibility/visible": "Needs to be investigated and fixed.",
+    "render-tests/terrain/ground-placeholder-depth-zoom-out": "its DEM tiles are file:// paths relative to the repository root, where the desktop runners start; the Android runner starts elsewhere"
 }
