@@ -309,8 +309,7 @@ constexpr auto HeatmapScaleShaderGroupName = "HeatmapScaleShader";
 // The scale changes slowly across the screen, and the blur reads it with linear filtering.
 constexpr int GroundScaleTextureScale = 4;
 
-// The cells along each side of the grid that a tile's ground is drawn into the ground scale texture
-// with. On 3D terrain the grid follows the ground, and the scale is that of the slope of each cell.
+// The cells along each side of the grid that a tile's ground is drawn into the ground scale texture with.
 constexpr int GroundScaleGridCells = 32;
 
 // The spread of the polygon blur in texels of its own textures. Their size is chosen from the radius
@@ -531,9 +530,12 @@ void RenderHeatmapLayer::update(gfx::ShaderRegistry& shaders,
     const auto pixelRatio = paintParameters.pixelRatio;
     const auto screenSize = Size{static_cast<uint32_t>(std::lround(viewportSize.width * pixelRatio)),
                                  static_cast<uint32_t>(std::lround(viewportSize.height * pixelRatio))};
+    // Over terrain the density texture holds a flat view of the ground, which spreads on the screen where a slope
+    // faces the camera, so on a screen of few pixels it has as many as the screen.
+    const int densityScale = paintParameters.terrain && pixelRatio < 2.0f ? 1 : GeometryDensityScale;
     const auto size = impl_cast(baseImpl).geometryMode() == HeatmapGeometryModeType::Point
                           ? Size{viewportSize.width / 2, viewportSize.height / 2}
-                          : scaledSize(screenSize, GeometryDensityScale);
+                          : scaledSize(screenSize, densityScale);
 
     // Set up a render target
     if (!renderTarget) {

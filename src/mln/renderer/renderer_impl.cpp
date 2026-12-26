@@ -350,6 +350,10 @@ void Renderer::Impl::render(const RenderTree& renderTree, const std::shared_ptr<
 
     orchestrator.processChanges();
     orchestrator.addRenderTargets(texturePool);
+    if (auto* terrain = orchestrator.getRenderTerrain()) {
+        // A heatmap over terrain is drawn for the heights of this frame's ground (heatmapFlatView)
+        terrain->updateElevationIndex();
+    }
 
     // Create the terrain occlusion depth target before the upload phase, so the
     // symbol tweaker binds the real depth texture for THIS frame instead of the

@@ -25,9 +25,7 @@ const std::array<AttributeInfo, 4> HeatmapLineShaderSource::attributes = {
     AttributeInfo{2, gfx::AttributeDataType::Float2, idHeatmapWeightVertexAttribute},
     AttributeInfo{3, gfx::AttributeDataType::Float2, idHeatmapRadiusVertexAttribute},
 };
-const std::array<TextureInfo, 1> HeatmapLineShaderSource::textures = {
-    TextureInfo{0, idHeatmapDEMTexture},
-};
+const std::array<TextureInfo, 0> HeatmapLineShaderSource::textures = {};
 
 using HeatmapFillShaderSource = ShaderSource<BuiltIn::HeatmapFillShader, gfx::Backend::Type::WebGPU>;
 
@@ -36,18 +34,14 @@ const std::array<AttributeInfo, 3> HeatmapFillShaderSource::attributes = {
     AttributeInfo{1, gfx::AttributeDataType::Float2, idHeatmapWeightVertexAttribute},
     AttributeInfo{2, gfx::AttributeDataType::Float2, idHeatmapRadiusVertexAttribute},
 };
-const std::array<TextureInfo, 1> HeatmapFillShaderSource::textures = {
-    TextureInfo{0, idHeatmapDEMTexture},
-};
+const std::array<TextureInfo, 0> HeatmapFillShaderSource::textures = {};
 
 using HeatmapScaleShaderSource = ShaderSource<BuiltIn::HeatmapScaleShader, gfx::Backend::Type::WebGPU>;
 
 const std::array<AttributeInfo, 1> HeatmapScaleShaderSource::attributes = {
     AttributeInfo{0, gfx::AttributeDataType::Short2, idHeatmapPosVertexAttribute},
 };
-const std::array<TextureInfo, 1> HeatmapScaleShaderSource::textures = {
-    TextureInfo{0, idHeatmapDEMTexture},
-};
+const std::array<TextureInfo, 0> HeatmapScaleShaderSource::textures = {};
 
 } // namespace shaders
 } // namespace mln

@@ -330,6 +330,38 @@ TEST(TerrainElevationIndex, KnowsItsHighestPoint) {
     EXPECT_NEAR(index.getMaxElevation(), 900.0 * 1.5, 0.01);
 }
 
+// The heights drawn are those of the part of the DEM tile under the mesh, not of the whole tile
+TEST(TerrainElevationIndex, KnowsTheRangeOfTheGroundDrawn) {
+    // 0 m in the west to 630 m in the east
+    PremultipliedImage slope({demTileSize, demTileSize});
+    for (uint32_t x = 0; x < demTileSize; ++x) {
+        const PremultipliedImage level = makeDEMImage(x * 10.0);
+        for (uint32_t y = 0; y < demTileSize; ++y) {
+            const size_t offset = (static_cast<size_t>(y) * demTileSize + x) * 4;
+            std::copy_n(level.data.get(), 4, slope.data.get() + offset);
+        }
+    }
+    const auto grid = std::make_shared<const TerrainElevationIndex::Grid>(
+        DEMData(slope, Tileset::RasterEncoding::Mapbox));
+    const UnwrappedTileID dem(12, 2179, 1434);
+
+    const TerrainElevationIndex none({{dem, grid}}, 1.0f);
+    EXPECT_FALSE(none.getDrawnRange());
+
+    const TerrainElevationIndex whole({{dem, grid}}, 2.0f, {dem});
+    ASSERT_TRUE(whole.getDrawnRange());
+    EXPECT_LE(whole.getDrawnRange()->first, 0.0);
+    EXPECT_GE(whole.getDrawnRange()->second, 630.0 * 2);
+
+    // The third of the eight columns of tiles three zooms deeper: texels 16 to 24, within two blocks of 16
+    const TerrainElevationIndex part({{dem, grid}}, 1.0f, {UnwrappedTileID(15, 2179 * 8 + 2, 1434 * 8 + 5)});
+    ASSERT_TRUE(part.getDrawnRange());
+    EXPECT_GE(part.getDrawnRange()->first, 100);
+    EXPECT_LE(part.getDrawnRange()->first, 160);
+    EXPECT_GE(part.getDrawnRange()->second, 240);
+    EXPECT_LE(part.getDrawnRange()->second, 310);
+}
+
 // The lowest point of the copied tiles, exaggerated, is where the pick ends its march; sea level
 // when no tile goes below it.
 TEST(TerrainElevationIndex, KnowsItsLowestPoint) {

@@ -272,9 +272,7 @@ const std::vector<AttributeInfo> HeatmapLineShaderInfo::attributes = {
     AttributeInfo{"a_weight", idHeatmapWeightVertexAttribute},
     AttributeInfo{"a_radius", idHeatmapRadiusVertexAttribute},
 };
-const std::vector<TextureInfo> HeatmapLineShaderInfo::textures = {
-    TextureInfo{"u_dem", idHeatmapDEMTexture},
-};
+const std::vector<TextureInfo> HeatmapLineShaderInfo::textures = {};
 
 // Heatmap Fill
 using HeatmapFillShaderInfo = ShaderInfo<BuiltIn::HeatmapFillShader, gfx::Backend::Type::OpenGL>;
@@ -289,9 +287,7 @@ const std::vector<AttributeInfo> HeatmapFillShaderInfo::attributes = {
     AttributeInfo{"a_weight", idHeatmapWeightVertexAttribute},
     AttributeInfo{"a_radius", idHeatmapRadiusVertexAttribute},
 };
-const std::vector<TextureInfo> HeatmapFillShaderInfo::textures = {
-    TextureInfo{"u_dem", idHeatmapDEMTexture},
-};
+const std::vector<TextureInfo> HeatmapFillShaderInfo::textures = {};
 
 // Heatmap Texture
 using HeatmapTextureShaderInfo = ShaderInfo<BuiltIn::HeatmapTextureShader, gfx::Backend::Type::OpenGL>;
@@ -306,6 +302,7 @@ const std::vector<AttributeInfo> HeatmapTextureShaderInfo::attributes = {
 const std::vector<TextureInfo> HeatmapTextureShaderInfo::textures = {
     TextureInfo{"u_image", idHeatmapImageTexture},
     TextureInfo{"u_color_ramp", idHeatmapColorRampTexture},
+    TextureInfo{"u_depth", idHeatmapDepthTexture},
 };
 
 // Heatmap Blur
@@ -331,9 +328,7 @@ const std::vector<UniformBlockInfo> HeatmapScaleShaderInfo::uniformBlocks = {
 const std::vector<AttributeInfo> HeatmapScaleShaderInfo::attributes = {
     AttributeInfo{"a_pos", idHeatmapPosVertexAttribute},
 };
-const std::vector<TextureInfo> HeatmapScaleShaderInfo::textures = {
-    TextureInfo{"u_dem", idHeatmapDEMTexture},
-};
+const std::vector<TextureInfo> HeatmapScaleShaderInfo::textures = {};
 
 // Hillshade Prepare
 using HillshadePrepareShaderInfo = ShaderInfo<BuiltIn::HillshadePrepareShader, gfx::Backend::Type::OpenGL>;

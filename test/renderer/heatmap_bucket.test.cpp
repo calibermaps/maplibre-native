@@ -12,7 +12,6 @@
 #include <mln/util/constants.hpp>
 
 #include <array>
-#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
@@ -174,56 +173,6 @@ TEST(HeatmapBucket, PolygonsWithNoAreaInTheTileAddNothing) {
 
     EXPECT_TRUE(fillVertices(*bucket).empty());
     EXPECT_TRUE(bucket->fillSegments.empty());
-}
-
-TEST(HeatmapBucket, LinesAreSplitAtCellEdges) {
-    EXPECT_EQ((GeometryCoordinates{{0, 100}, {512, 100}, {1024, 100}, {1100, 100}}),
-              HeatmapBucket::subdivideLine({{0, 100}, {1100, 100}}));
-    // Across a corner of four cells, and back.
-    EXPECT_EQ((GeometryCoordinates{{500, 500}, {512, 512}, {524, 524}, {512, 512}, {500, 500}}),
-              HeatmapBucket::subdivideLine({{500, 500}, {524, 524}, {500, 500}}));
-    EXPECT_EQ((GeometryCoordinates{{100, 100}, {200, 300}}), HeatmapBucket::subdivideLine({{100, 100}, {200, 300}}));
-}
-
-TEST(HeatmapBucket, PolygonTrianglesAreSplitAtCellEdges) {
-    const GeometryCoordinates square{{0, 0}, {1024, 0}, {1024, 1024}, {0, 1024}};
-    GeometryCoordinates vertices;
-    std::vector<uint32_t> triangles;
-    HeatmapBucket::subdivideTriangles(square, {0, 1, 2, 0, 2, 3}, vertices, triangles);
-
-    ASSERT_EQ(0u, triangles.size() % 3);
-    double area = 0;
-    for (std::size_t i = 0; i < triangles.size(); i += 3) {
-        const auto& a = vertices[triangles[i]];
-        const auto& b = vertices[triangles[i + 1]];
-        const auto& c = vertices[triangles[i + 2]];
-        area += std::abs(double(b.x - a.x) * (c.y - a.y) - double(c.x - a.x) * (b.y - a.y)) / 2;
-        // Each triangle lies in one cell.
-        EXPECT_EQ(std::min({a.x, b.x, c.x}) / 512, (std::max({a.x, b.x, c.x}) - 1) / 512);
-        EXPECT_EQ(std::min({a.y, b.y, c.y}) / 512, (std::max({a.y, b.y, c.y}) - 1) / 512);
-    }
-    EXPECT_EQ(1024.0 * 1024.0, area);
-}
-
-TEST(HeatmapBucket, PolygonTrianglesAtAnyAngleAreSplitAtCellEdges) {
-    const GeometryCoordinates corners{{0, 0}, {1000, 300}, {200, 900}};
-    GeometryCoordinates vertices;
-    std::vector<uint32_t> triangles;
-    HeatmapBucket::subdivideTriangles(corners, {0, 1, 2}, vertices, triangles);
-
-    ASSERT_FALSE(triangles.empty());
-    ASSERT_EQ(0u, triangles.size() % 3);
-    double area = 0;
-    for (std::size_t i = 0; i < triangles.size(); i += 3) {
-        const auto& a = vertices[triangles[i]];
-        const auto& b = vertices[triangles[i + 1]];
-        const auto& c = vertices[triangles[i + 2]];
-        area += std::abs(double(b.x - a.x) * (c.y - a.y) - double(c.x - a.x) * (b.y - a.y)) / 2;
-        EXPECT_EQ(std::min({a.x, b.x, c.x}) / 512, (std::max({a.x, b.x, c.x}) - 1) / 512);
-        EXPECT_EQ(std::min({a.y, b.y, c.y}) / 512, (std::max({a.y, b.y, c.y}) - 1) / 512);
-    }
-    // 420000 before splitting; the corners of the parts are rounded to whole tile units.
-    EXPECT_NEAR(420000.0, area, 420000.0 * 1e-2);
 }
 
 TEST(HeatmapBucket, PolygonHolesAreKept) {
@@ -411,6 +360,5 @@ TEST(HeatmapBucket, PolygonsOverOneSegmentAreSplit) {
                        2.0;
         }
     }
-    // The triangles are split at the edges of the cells, where their corners are rounded to whole tile units.
-    EXPECT_NEAR(area, covered, area * 1e-6);
+    EXPECT_NEAR(area, covered, 1.0);
 }

@@ -2,7 +2,7 @@
   "version": 8,
   "metadata": {
     "test": {
-      "description": "Line heatmap on 3D terrain, at pitch 60 and bearing 135, looking back across the valley: every vertex sits at the terrain's elevation, so the heat lies on the hillsides under the hillshade instead of at sea level.",
+      "description": "Line heatmap on 3D terrain, at pitch 60 and bearing 135, looking back across the valley: the heat lies on the ground seen at each pixel, and ground behind a ridge adds nothing in front of it.",
       "width": 512,
       "height": 512,
       "allowed": 0.0005

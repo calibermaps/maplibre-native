@@ -15,7 +15,7 @@ struct ShaderSource<BuiltIn::HeatmapTextureShader, gfx::Backend::Type::Vulkan> {
 
     static const std::array<AttributeInfo, 1> attributes;
     static constexpr std::array<AttributeInfo, 0> instanceAttributes{};
-    static const std::array<TextureInfo, 2> textures;
+    static const std::array<TextureInfo, 3> textures;
 
     static constexpr auto prelude = heatmapTextureShaderPrelude;
     static constexpr auto vertex = R"(
@@ -25,12 +25,14 @@ layout(location = 0) in ivec2 in_position;
 layout(set = LAYER_SET_INDEX, binding = idHeatmapTexturePropsUBO) uniform HeatmapTexturePropsUBO {
     mat4 matrix;
     float opacity;
+    float on_ground;
     float pad1;
     float pad2;
-    float pad3;
+    mat4 ground_matrix;
 } props;
 
 layout(location = 0) out vec2 frag_position;
+layout(location = 1) out vec2 frag_depth_position;
 
 void main() {
 
@@ -38,24 +40,43 @@ void main() {
     applySurfaceTransform();
 
     frag_position = in_position;
+    // The terrain's depth is drawn as the screen is, turned with the surface
+    frag_depth_position = surface_transformed(vec4(frag_position.x * 2.0 - 1.0, 1.0 - frag_position.y * 2.0, 0.0, 1.0)).xy * 0.5 + 0.5;
 }
 )";
 
     static constexpr auto fragment = R"(
 
 layout(location = 0) in vec2 frag_position;
+layout(location = 1) in vec2 frag_depth_position;
 layout(location = 0) out vec4 out_color;
 
 layout(set = LAYER_SET_INDEX, binding = idHeatmapTexturePropsUBO) uniform HeatmapTexturePropsUBO {
     mat4 matrix;
     float opacity;
+    float on_ground;
     float pad1;
     float pad2;
-    float pad3;
+    mat4 ground_matrix;
 } props;
 
 layout(set = DRAWABLE_IMAGE_SET_INDEX, binding = 0) uniform sampler2D image_sampler;
 layout(set = DRAWABLE_IMAGE_SET_INDEX, binding = 1) uniform sampler2D color_ramp_sampler;
+// The binding must equal idHeatmapDepthTexture (= 3)
+layout(set = DRAWABLE_IMAGE_SET_INDEX, binding = 3) uniform sampler2D depth_sampler;
+
+// Where the ground seen at a place on the screen lies in the heatmap's flat view, or below 0 where there is none.
+vec2 flat_position() {
+    // The digits of unpack_depth, from the far plane back, which keeps their precision far away.
+    const vec4 digits = floor(texture(depth_sampler, frag_depth_position) * 255.0 + 0.5);
+    const vec4 weights = vec4(1.0 / 256.0, 1.0 / 65536.0, 1.0 / 16777216.0, 1.0 / 4294967296.0);
+    const float from_far = 2.0 * dot(vec4(256.0, 0.0, 0.0, 0.0) - digits, weights);
+    const vec4 seen = props.ground_matrix * vec4(frag_position.x * 2.0 - 1.0, 1.0 - frag_position.y * 2.0, 1.0, from_far);
+    if (digits.xyz == vec3(255.0) || seen.w <= 0.0) {
+        return vec2(-1.0);
+    }
+    return max(vec2(seen.x, -seen.y) / seen.w * 0.5 + 0.5, vec2(0.0));
+}
 
 void main() {
 
@@ -64,7 +85,8 @@ void main() {
     return;
 #endif
 
-    const float t = texture(image_sampler, frag_position).r;
+    const vec2 pos = props.on_ground == 0.0 ? frag_position : flat_position();
+    const float t = pos.x < 0.0 ? 0.0 : textureLod(image_sampler, pos, 0.0).r;
     const vec4 color = texture(color_ramp_sampler, vec2(t, 0.5));
     out_color = color * props.opacity;
 }

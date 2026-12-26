@@ -814,6 +814,7 @@ void RenderTerrain::update(RenderOrchestrator& orchestrator,
                 if (existing->second.borderRevision != demData->getBorderRevision()) {
                     existing->second.borderRevision = demData->getBorderRevision();
                     existing->second.texture->setImage(demData->getImagePtr());
+                    depthDirty = true;
 #if MLN_RENDER_BACKEND_OPENGL
                     // OpenGL uploads at once; Metal does it when the texture is next bound
                     existing->second.texture->upload();
@@ -1883,6 +1884,7 @@ void RenderTerrain::updateGroundPlaceholders() {
                         image->data.get() + image->bytes())) {
             placeholder.image.assign(image->data.get(), image->data.get() + image->bytes());
             placeholder.texture->setImage(std::move(image));
+            depthDirty = true;
 #if MLN_RENDER_BACKEND_OPENGL
             // OpenGL uploads at once; the other backends do it when the texture is next bound
             placeholder.texture->upload();
@@ -1980,6 +1982,10 @@ void RenderTerrain::prepareDepthTarget(PaintParameters& parameters) {
 }
 
 std::array<float, 2> RenderTerrain::depthOfDistance(const mat4& projMatrix) {
+    if (projMatrix[11] == 0.0) {
+        // Axonometric: w is 1 everywhere, and tells no depth
+        return {1.0f, 0.0f};
+    }
     // z = a * w + b in clip space, whatever the point
     const double a = projMatrix[10] / projMatrix[11];
     const double b = projMatrix[14] - a * projMatrix[15];
