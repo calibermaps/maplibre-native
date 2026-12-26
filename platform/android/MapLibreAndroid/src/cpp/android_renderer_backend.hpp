@@ -37,6 +37,9 @@ public:
     gfx::Renderable::SwapBehaviour getSwapBehavior() const { return swapBehaviour; }
     virtual void setSwapBehavior(gfx::Renderable::SwapBehaviour swapBehaviour);
 
+    // Whether what is behind the view shows where the map is clear (a translucent TextureView).
+    virtual void setShowsThroughClear(bool) {}
+
 protected:
     gfx::Renderable::SwapBehaviour swapBehaviour = gfx::Renderable::SwapBehaviour::NoFlush;
 };

@@ -333,6 +333,7 @@ void MapRenderer::onSurfaceCreated(JNIEnv& env, const jni::Object<AndroidSurface
 
     backend->setSwapBehavior(swapBehaviorFlush ? gfx::Renderable::SwapBehaviour::Flush
                                                : gfx::Renderable::SwapBehaviour::NoFlush);
+    backend->setShowsThroughClear(translucentSurface);
 
     // Set the observer on the new Renderer implementation
     if (rendererObserver) {
@@ -378,6 +379,14 @@ void MapRenderer::setSwapBehaviorFlush(JNIEnv&, jboolean flush) {
     }
 }
 
+void MapRenderer::setTranslucentSurface(JNIEnv&, jboolean translucent) {
+    translucentSurface = translucent;
+
+    if (backend) {
+        backend->setShowsThroughClear(translucent);
+    }
+}
+
 // Static methods //
 
 void MapRenderer::registerNative(jni::JNIEnv& env) {
@@ -399,7 +408,8 @@ void MapRenderer::registerNative(jni::JNIEnv& env) {
         METHOD(&MapRenderer::onSurfaceCreated, "nativeOnSurfaceCreated"),
         METHOD(&MapRenderer::onSurfaceChanged, "nativeOnSurfaceChanged"),
         METHOD(&MapRenderer::onSurfaceDestroyed, "nativeOnSurfaceDestroyed"),
-        METHOD(&MapRenderer::setSwapBehaviorFlush, "nativeSetSwapBehaviorFlush"));
+        METHOD(&MapRenderer::setSwapBehaviorFlush, "nativeSetSwapBehaviorFlush"),
+        METHOD(&MapRenderer::setTranslucentSurface, "nativeSetTranslucentSurface"));
 }
 
 MapRenderer& MapRenderer::getNativePeer(JNIEnv& env, const jni::Object<MapRenderer>& jObject) {

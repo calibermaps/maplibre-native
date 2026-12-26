@@ -149,6 +149,17 @@ public abstract class MapRenderer implements MapRendererScheduler {
   }
 
   /**
+   * Tells the renderer that what is behind the view shows where the map is clear (a translucent
+   * TextureView). Over terrain the map then leaves the sky clear instead of filling it with the
+   * style's background color.
+   *
+   * @param translucent true when the surface is translucent
+   */
+  protected void setTranslucentSurface(boolean translucent) {
+    nativeSetTranslucentSurface(translucent);
+  }
+
+  /**
    * May be called from any thread.
    * <p>
    * Called from the native peer to schedule work on the GL
@@ -181,6 +192,8 @@ public abstract class MapRenderer implements MapRendererScheduler {
   private native void nativeRender();
 
   private native void nativeSetSwapBehaviorFlush(boolean flush);
+
+  private native void nativeSetTranslucentSurface(boolean translucent);
 
   private long timeElapsed;
 

@@ -135,6 +135,8 @@ private:
 
     void setSwapBehaviorFlush(JNIEnv&, jboolean flush);
 
+    void setTranslucentSurface(JNIEnv&, jboolean translucent);
+
 private:
     jni::WeakReference<jni::Object<MapRenderer>, jni::EnvAttachingDeleter> javaPeer;
 
@@ -163,6 +165,7 @@ private:
 
     bool framebufferSizeChanged = false;
     bool swapBehaviorFlush = false;
+    bool translucentSurface = false;
     bool asyncRendererCleanup = false;
 
     mapbox::base::WeakPtrFactory<Scheduler> weakFactory{this};
