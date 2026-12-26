@@ -61,9 +61,13 @@ void Texture2DArray::allocate(Size size_, uint32_t layers_) {
     context.renderingStats().numCreatedTextures++;
 }
 
-void Texture2DArray::uploadLayer(uint32_t layer, const void* rgbaData) {
+void Texture2DArray::uploadLayer(uint32_t layer, const void* rgbaData, Size region) {
     MLN_TRACE_FUNC();
-    if (id == 0 || layer >= layers || rgbaData == nullptr) {
+    if (region.isEmpty()) {
+        region = size;
+    }
+    if (id == 0 || layer >= layers || rgbaData == nullptr || region.width > size.width ||
+        region.height > size.height) {
         return;
     }
 
@@ -75,15 +79,15 @@ void Texture2DArray::uploadLayer(uint32_t layer, const void* rgbaData) {
                                      0,
                                      0,
                                      static_cast<GLint>(layer),
-                                     static_cast<GLsizei>(size.width),
-                                     static_cast<GLsizei>(size.height),
+                                     static_cast<GLsizei>(region.width),
+                                     static_cast<GLsizei>(region.height),
                                      1,
                                      GL_RGBA,
                                      GL_UNSIGNED_BYTE,
                                      rgbaData));
 
     context.renderingStats().numTextureUpdates++;
-    context.renderingStats().textureUpdateBytes += static_cast<std::size_t>(4 * size.width * size.height);
+    context.renderingStats().textureUpdateBytes += static_cast<std::size_t>(4 * region.width * region.height);
 }
 
 void Texture2DArray::bind(int32_t location, int32_t textureUnit) {

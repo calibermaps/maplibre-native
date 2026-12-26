@@ -30,8 +30,9 @@ public:
     /// underlying texture when the requested size or layer count differs.
     void allocate(Size size, uint32_t layers);
 
-    /// Upload one layer's RGBA8 pixels (row-major, size.width*size.height*4 bytes).
-    void uploadLayer(uint32_t layer, const void* rgbaData);
+    /// Upload one layer's RGBA8 pixels (row-major, size.width*size.height*4 bytes), or with a
+    /// `region`, that many pixels into the layer's top left corner (region.width*region.height*4 bytes).
+    void uploadLayer(uint32_t layer, const void* rgbaData, Size region = {0, 0});
 
     /// Bind to `textureUnit` and point the sampler at `location` to it.
     void bind(int32_t location, int32_t textureUnit);
