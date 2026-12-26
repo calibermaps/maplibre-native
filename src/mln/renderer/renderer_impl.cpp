@@ -512,7 +512,10 @@ void Renderer::Impl::render(const RenderTree& renderTree, const std::shared_ptr<
             // camera-independent (tile-local matrix), so the recomputed per-drawable camera
             // UBOs would go unused. A real change moves the signature and re-runs the tweaker
             // the same frame the drape re-renders, keeping the two consistent.
-            const bool skipDrapedTweaker = terrainActive && !drapedContentChanged && layerGroup.shouldRenderToTerrain();
+            // Only tile groups are draped: a heatmap's or a plugin's group is drawn on the screen itself.
+            const bool draped = layerGroup.getType() == LayerGroupBase::Type::TileLayerGroup &&
+                                layerGroup.shouldRenderToTerrain();
+            const bool skipDrapedTweaker = terrainActive && draped && !drapedContentChanged;
             if (!skipDrapedTweaker) {
                 layerGroup.runTweakers(renderTree, parameters);
             }
