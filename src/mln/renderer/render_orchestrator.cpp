@@ -1298,7 +1298,13 @@ void RenderOrchestrator::updateLayers(gfx::ShaderRegistry& shaders,
     // a burst of newly revealed tiles (tilt/pan/zoom-in) is spread over frames instead of
     // stalling one. Layers consume from this budget before building a new tile (fill/line).
     // The cap comes from the map's TerrainLoadMode; Quality (default) is unlimited.
-    const int tileBuildBudget = terrainLoadBudget(updateParameters->terrainLoadMode).newTileBuildsPerFrame;
+    int tileBuildBudget = terrainLoadBudget(updateParameters->terrainLoadMode).newTileBuildsPerFrame;
+#if MLN_RENDER_BACKEND_OPENGL
+    // Every tile is a new one on every frame here (see below): those past the budget would never be built.
+    if (androidGoldfishMitigationEnabled) {
+        tileBuildBudget = 0;
+    }
+#endif
     context.resetNewTileBuildBudget(tileBuildBudget > 0 ? tileBuildBudget : (1 << 30));
 
     gfx::RenderingStats::FrameRenderedFeaturesMap allFeatures;
