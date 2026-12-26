@@ -76,6 +76,8 @@ auto Converter<std::vector<T>, typename std::enable_if_t<std::is_enum_v<T>>>::op
 template std::optional<AlignmentType> Converter<AlignmentType>::operator()(const Convertible&, Error&) const;
 template std::optional<CirclePitchScaleType> Converter<CirclePitchScaleType>::operator()(const Convertible&,
                                                                                          Error&) const;
+template std::optional<HeatmapGeometryModeType> Converter<HeatmapGeometryModeType>::operator()(const Convertible&,
+                                                                                               Error&) const;
 template std::optional<HillshadeIlluminationAnchorType> Converter<HillshadeIlluminationAnchorType>::operator()(
     const Convertible&, Error&) const;
 template std::optional<HillshadeMethodType> Converter<HillshadeMethodType>::operator()(const Convertible&,

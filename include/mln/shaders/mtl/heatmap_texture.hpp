@@ -26,6 +26,27 @@ static_assert(sizeof(HeatmapTexturePropsUBO) == 5 * 16, "wrong size");
 
 )";
 
+constexpr auto heatmapBlurShaderPrelude = R"(
+
+enum {
+    idHeatmapBlurPropsUBO = drawableReservedUBOCount,
+    heatmapBlurUBOCount
+};
+
+struct alignas(16) HeatmapBlurPropsUBO {
+    /*  0 */ float2 step;
+    /*  8 */ float sigma;
+    /* 12 */ float pad1;
+    /* 16 */ float2 axis;
+    /* 24 */ float2 ratio;
+    /* 32 */ float2 image_share;
+    /* 40 */ float2 screen_share;
+    /* 48 */
+};
+static_assert(sizeof(HeatmapBlurPropsUBO) == 3 * 16, "wrong size");
+
+)";
+
 template <>
 struct ShaderSource<BuiltIn::HeatmapTextureShader, gfx::Backend::Type::Metal> {
     static constexpr auto name = "HeatmapTextureShader";
@@ -75,6 +96,109 @@ half4 fragment fragmentMain(FragmentStage in [[stage_in]],
     float t = image.sample(image_sampler, in.pos).r;
     float4 color = color_ramp.sample(color_ramp_sampler, float2(t, 0.5));
     return half4(color * props.opacity);
+}
+)";
+};
+
+template <>
+struct ShaderSource<BuiltIn::HeatmapBlurShader, gfx::Backend::Type::Metal> {
+    static constexpr auto name = "HeatmapBlurShader";
+    static constexpr auto vertexMainFunction = "vertexMain";
+    static constexpr auto fragmentMainFunction = "fragmentMain";
+
+    static const std::array<AttributeInfo, 1> attributes;
+    static constexpr std::array<AttributeInfo, 0> instanceAttributes{};
+    static const std::array<TextureInfo, 2> textures;
+
+    static constexpr auto prelude = heatmapBlurShaderPrelude;
+    static constexpr auto source = R"(
+
+struct VertexStage {
+    short2 pos [[attribute(0)]];
+};
+
+struct FragmentStage {
+    float4 position [[position, invariant]];
+    float2 pos;
+};
+
+FragmentStage vertex vertexMain(thread const VertexStage vertx [[stage_in]]) {
+    // A quad over the whole target, sampling the source at the same place. Texture rows run
+    // from the top, so the texture coordinate's y is the reverse of the position's.
+    const float2 pos = float2(vertx.pos);
+    return {
+        .position    = float4(pos * 2.0 - 1.0, 0, 1),
+        .pos         = float2(pos.x, 1.0 - pos.y),
+    };
+}
+
+// The mean of the image over the footprint of this texel, props.ratio texels of the image on each
+// side, with each texel of the image weighted by how much of it the footprint covers.
+float area(const float2 fragCoord, device const HeatmapBlurPropsUBO& props, texture2d<float, access::sample> image) {
+    const float2 lo = (fragCoord - 0.5) * props.ratio;
+    const float2 hi = lo + props.ratio;
+    const int2 first = int2(floor(lo));
+    const int2 last = int2(ceil(hi)) - 1;
+    const int2 size = int2(image.get_width(), image.get_height());
+
+    float sum = 0.0;
+    for (int y = first.y; y <= last.y; y++) {
+        const float wy = min(hi.y, float(y + 1)) - max(lo.y, float(y));
+        for (int x = first.x; x <= last.x; x++) {
+            const float wx = min(hi.x, float(x + 1)) - max(lo.x, float(x));
+            sum += wx * wy * image.read(uint2(clamp(int2(x, y), int2(0), size - 1))).r;
+        }
+    }
+    return sum / (props.ratio.x * props.ratio.y);
+}
+
+half4 fragment fragmentMain(FragmentStage in [[stage_in]],
+                            device const HeatmapBlurPropsUBO& props [[buffer(idHeatmapBlurPropsUBO)]],
+                            texture2d<float, access::sample> image [[texture(0)]],
+                            texture2d<float, access::sample> scale [[texture(1)]],
+                            sampler image_sampler [[sampler(0)]],
+                            sampler scale_sampler [[sampler(1)]]) {
+    if (props.ratio.x > 0.0) {
+        return half4(area(in.position.xy, props, image), 1.0, 1.0, 1.0);
+    }
+
+    // Where the pixel is in the texture that is read, and on the screen. The textures have a margin
+    // around the screen, so past its edges the screen position runs on past 0 and 1; there the
+    // ground scale is taken to be the one at the nearest edge of the screen.
+    const float2 pos = (in.pos - 0.5) * props.image_share + 0.5;
+    const float2 screen_pos = clamp((in.pos - 0.5) * props.screen_share + 0.5, 0.0, 1.0);
+
+    // A copy, as for the quads that add each blur into the density texture.
+    if (props.sigma <= 0.0) {
+        return half4(image.sample(image_sampler, pos).r, 1.0, 1.0, 1.0);
+    }
+
+    // The spread follows the ground: it is wider where a pixel of ground spans more of the screen.
+    // Below 0.15 texels a neighbor's weight is under 1e-9, so a copy is exact, and the first tap's
+    // weight can no longer round to 0 and make a pair's offset 0 / 0.
+    const float sigma = props.sigma * dot(scale.sample(scale_sampler, screen_pos).rg, props.axis);
+    if (!(sigma >= 0.15)) { // also a spread that is not a number
+        return half4(image.sample(image_sampler, pos).r, 1.0, 1.0, 1.0);
+    }
+
+    // One direction of a separable Gaussian, normalized so that a flat area keeps its value. Each
+    // pair of neighboring taps on a side is read as one linearly filtered sample between them.
+    const int reach = min(int(ceil(3.0 * sigma)), 32);
+    const float k = -0.5 / (sigma * sigma);
+    float sum = image.sample(image_sampler, pos).r;
+    float total = 1.0;
+    for (int i = 1; i <= reach; i += 2) {
+        const float a = float(i);
+        const float wa = exp(k * a * a);
+        const float wb = i + 1 <= reach ? exp(k * (a + 1.0) * (a + 1.0)) : 0.0;
+        const float w = wa + wb;
+        const float offset = a + wb / w;
+        sum += w * (image.sample(image_sampler, pos + offset * props.step).r +
+                    image.sample(image_sampler, pos - offset * props.step).r);
+        total += 2.0 * w;
+    }
+
+    return half4(sum / total, 1.0, 1.0, 1.0);
 }
 )";
 };

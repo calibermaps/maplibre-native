@@ -73,4 +73,5 @@ extern const std::string setTileLodScaleOp;
 extern const std::string setTileLodPitchThresholdOp;
 extern const std::string setTileLodZoomShiftOp;
 extern const std::string setTileLodModeOp;
+extern const std::string resizeOp;
 } // namespace TestOperationNames

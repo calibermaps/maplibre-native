@@ -15,5 +15,15 @@ const std::array<TextureInfo, 2> HeatmapTextureShaderSource::textures = {
     TextureInfo{1, idHeatmapColorRampTexture},
 };
 
+using HeatmapBlurShaderSource = ShaderSource<BuiltIn::HeatmapBlurShader, gfx::Backend::Type::Vulkan>;
+
+const std::array<AttributeInfo, 1> HeatmapBlurShaderSource::attributes = {
+    AttributeInfo{0, gfx::AttributeDataType::Short2, idHeatmapPosVertexAttribute},
+};
+const std::array<TextureInfo, 2> HeatmapBlurShaderSource::textures = {
+    TextureInfo{0, idHeatmapImageTexture},
+    TextureInfo{4, idHeatmapScaleTexture},
+};
+
 } // namespace shaders
 } // namespace mln

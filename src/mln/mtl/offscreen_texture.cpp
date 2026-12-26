@@ -82,6 +82,13 @@ public:
             commandBuffer = NS::RetainPtr(context.getBackend().getCommandQueue()->commandBuffer());
         }
         colorTexture->create();
+        // The color texture may have been given a new size since the depth and stencil textures were made: they
+        // follow it, or the pass draws only where all of them reach.
+        for (const auto& texture : {depthTexture, stencilTexture}) {
+            if (texture && texture->getSize() != colorTexture->getSize()) {
+                texture->setSize(colorTexture->getSize());
+            }
+        }
 
         renderPassDescriptor = NS::TransferPtr(MTL::RenderPassDescriptor::alloc()->init());
         if (auto* colorTarget = renderPassDescriptor->colorAttachments()->object(0)) {
