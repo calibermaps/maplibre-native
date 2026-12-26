@@ -441,6 +441,17 @@ public:
         float demDim;
     };
 
+    /// Makes and uploads, before the frame is drawn, the textures of heights that `tiles` put together from finer
+    /// DEM tiles where no DEM tile of their own or above them is loaded, a few a frame, so that layers that look their
+    /// heights up while drawing (as in a render target of their own) draw with them in this frame. Until this is
+    /// called, a texture made for any caller is uploaded at once; after it, until the next frame, the next frame
+    /// uploads it, and the frame is not fully loaded.
+    void prepareDEMComposites(const std::vector<UnwrappedTileID>& tiles, gfx::Context&);
+
+    /// Whether a layer drew this frame without heights it asked for: put off for the frame's budget, or made while
+    /// the frame was drawn, too late to be uploaded for it. The frame is drawn again, and a still image waits.
+    bool demCompositesPending() const { return compositesPending; }
+
     /**
      * @brief Get the DEM texture and coordinate mapping covering the given tile,
      * from the matching DEM tile or its closest available ancestor. A tile with no
@@ -596,6 +607,12 @@ private:
     bool depthDirty = true;
     // Of maxCompositesMadePerFrame. Declared here to fill the padding after depthDirty.
     uint32_t compositesMadeThisFrame = 0;
+    // Whether finerDEMTexture put off a texture by maxCompositesMadePerFrame this frame, or made one while the
+    // frame was drawn
+    bool compositesPending = false;
+    // Whether the frame is being drawn, from the end of prepareDEMComposites: a texture finerDEMTexture
+    // makes before then is uploaded at once
+    bool drawingDEMFrame = false;
     std::optional<mat4> lastDepthProjMatrix;
     // The group the depth target currently holds; re-attached (and the pass re-run) only when
     // the target or the group is new, not on every frame

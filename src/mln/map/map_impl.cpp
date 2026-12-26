@@ -354,6 +354,10 @@ void Map::Impl::onDidFinishRenderingFrame(RenderMode renderMode,
                 actionJournal->impl->onDidBecomeIdle();
             }
         }
+    } else if (stillImageRequest && !rendererFullyLoaded && needsRepaint) {
+        // The renderer drew this frame only in part and asks for the next, as when the terrain puts
+        // heights together from finer DEM tiles a few a frame: nothing else would bring it.
+        onUpdate();
     } else if (stillImageRequest && rendererFullyLoaded) {
         // A few frames at most: the clamp settles in one, as it ignores changes under half a metre.
         constexpr int maxStillFramesForCenterClamp = 3;

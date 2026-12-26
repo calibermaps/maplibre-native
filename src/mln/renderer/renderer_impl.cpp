@@ -564,6 +564,30 @@ void Renderer::Impl::render(const RenderTree& renderTree, const std::shared_ptr<
             }
         }
 
+        // Layers drawn into a render target of their own (a heatmap's) look their terrain heights up as the
+        // target draws, after this pass: the textures of heights put together from finer DEM tiles are made
+        // and uploaded for their tiles now. The other layers look theirs up in their tweakers, above.
+        if (auto* terrain = orchestrator.getRenderTerrain()) {
+            std::vector<UnwrappedTileID> tiles;
+            orchestrator.visitRenderTargets([&](RenderTarget& renderTarget) {
+                if (renderTarget.getDrapeTileID()) {
+                    return;
+                }
+                renderTarget.visitLayerGroups([&](LayerGroupBase& layerGroup) {
+                    if (layerGroup.getType() == LayerGroupBase::Type::TileLayerGroup) {
+                        static_cast<TileLayerGroup&>(layerGroup).visitDrawables([&](gfx::Drawable& drawable) {
+                            if (drawable.getTileID()) {
+                                tiles.push_back(drawable.getTileID()->toUnwrapped());
+                            }
+                        });
+                    }
+                });
+            });
+            std::sort(tiles.begin(), tiles.end());
+            tiles.erase(std::unique(tiles.begin(), tiles.end()), tiles.end());
+            terrain->prepareDEMComposites(tiles, context);
+        }
+
         // Give the render targets a chance to upload
         orchestrator.visitRenderTargets([&](RenderTarget& renderTarget) { renderTarget.upload(*uploadPass); });
 
@@ -970,18 +994,26 @@ void Renderer::Impl::render(const RenderTree& renderTree, const std::shared_ptr<
     // Add the feature info from the render orchestrator
     stats->frameRenderedFeatures = std::move(orchestrator.moveFrameRenderedFeatures());
 
+    // A layer drew this frame without heights it asked for, which the terrain puts together from finer DEM
+    // tiles a few a frame: the frame is not the finished one.
+    const auto* renderTerrain = orchestrator.getRenderTerrain();
+    // Only while the terrain is on: once it is off, its update no longer runs to clear what was pending.
+    const bool demCompositesPending = renderTerrain && renderTerrain->isEnabled() &&
+                                      renderTerrain->demCompositesPending();
+    const bool loaded = renderTreeParameters.loaded && !demCompositesPending;
+
     observer->onDidFinishRenderingFrame(
-        renderTreeParameters.loaded ? RendererObserver::RenderMode::Full : RendererObserver::RenderMode::Partial,
+        loaded ? RendererObserver::RenderMode::Full : RendererObserver::RenderMode::Partial,
         // Request a follow-up frame if the drape budget deferred any target or the tile-build
         // budget deferred any new tile, so deferred drapes/tiles catch up progressively even
         // after the interaction stops.
         renderTreeParameters.needsRepaint || drapeWorkDeferred || context.newTileBuildWasDeferred() ||
-            terrainCoverPending ||
+            terrainCoverPending || demCompositesPending ||
             (orchestrator.getRenderTerrain() && orchestrator.getRenderTerrain()->heldGroundUnderTheEye()),
         renderTreeParameters.placementChanged,
         std::move(stats));
 
-    if (!renderTreeParameters.loaded) {
+    if (!loaded) {
         renderState = RenderState::Partial;
     } else if (renderState != RenderState::Fully) {
         renderState = RenderState::Fully;
