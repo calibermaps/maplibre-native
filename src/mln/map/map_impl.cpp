@@ -156,6 +156,9 @@ void Map::Impl::onUpdate() {
                 applyCenterClamp();
             } else {
                 clampCenterToTerrain(clampedCenterAltitude());
+                // The renderer has reported no height for an eye over ground still loading, so the clamp
+                // took back what kept it above the ground drawn there
+                keepEyeAboveGround();
             }
         }
     }
@@ -208,7 +211,9 @@ void Map::Impl::onUpdate() {
                                .debugAboveGroundLog = debugAboveGroundLog,
                                .transitionTargetCenter = centerClampedToGround && !transitionIsFling
                                                              ? transform.getTransitionTargetCenter()
-                                                             : std::nullopt};
+                                                             : std::nullopt,
+                               .cameraKeptAboveGround = centerClampedToGround && mode == MapMode::Continuous,
+                               .cameraPlacedOn = terrainElevationIndex};
 
     rendererFrontend.update(std::make_shared<UpdateParameters>(std::move(params)));
 }
@@ -411,7 +416,9 @@ void Map::Impl::keepEyeAboveGround() {
     if (!eye) {
         return;
     }
-    const auto ground = terrainElevationIndex->getElevation(eye->location);
+    // The ground drawn there, or the DEM tile that has arrived for it if that stands higher: the renderer
+    // draws the new tile under the eye only once the camera is above it (RenderTerrain::update).
+    const auto ground = terrainElevationIndex->getElevationAhead(eye->location);
     if (!ground || eye->altitude >= *ground + eyeClearanceMeters) {
         return;
     }
@@ -425,6 +432,11 @@ void Map::Impl::keepEyeAboveGround() {
         // The height the gesture holds is the one it started at, not the one the eye needed.
         if (!gestureHeldCenterAltitude) {
             gestureHeldCenterAltitude = state.getCenterAltitude();
+        }
+        // Over ground still loading it holds the lift too: elevation that arrives lower than the ground
+        // drawn there would drop the camera onto it in the middle of the gesture.
+        if (!terrainElevationIndex->getElevation(eye->location)) {
+            gestureHeldCenterAltitude = std::max(*gestureHeldCenterAltitude, lifted);
         }
         centerAwaitingTerrainAnchor = true;
         centerAnchorKeepsView = true;
@@ -673,10 +685,20 @@ void Map::Impl::settleCenterAwaitingSeaLevel() {
 void Map::Impl::onTerrainElevationIndexChanged(std::shared_ptr<const TerrainElevationIndex> index) {
     const double lowestBefore = lowestDrawnGround();
     terrainElevationIndex = std::move(index);
-    // The far plane reaches down to the new lowest ground in the next frame
-    if (lowestDrawnGround() != lowestBefore) {
+    // The far plane reaches down to the new lowest ground in the next frame, and a camera under ground
+    // that has just arrived under the eye goes over it before that frame (keepEyeAboveGround)
+    if (lowestDrawnGround() != lowestBefore || eyeUnderGroundAhead()) {
         onUpdate();
     }
+}
+
+bool Map::Impl::eyeUnderGroundAhead() const {
+    if (!centerClampedToGround || !terrainElevationIndex || !style->impl->getTerrain()) {
+        return false;
+    }
+    const auto eye = transform.getState().getFreeCameraOptions().getLocation();
+    const auto ground = eye ? terrainElevationIndex->getElevationAhead(eye->location) : std::nullopt;
+    return ground && eye->altitude < *ground + eyeClearanceMeters;
 }
 
 double Map::Impl::lowestDrawnGround() const {
@@ -736,6 +758,12 @@ void Map::Impl::applyCenterClamp() {
         centerAnchorKeepsView = true;
         anchorPassesLeft = 0;
         centerSettledOnLineOfSight = false;
+        // Over ground whose elevation has not loaded, the height the eye clearance had lifted the camera
+        // to is held too: the eye is above the ground drawn there (keepEyeAboveGround), a height for
+        // ground left behind would take it down into it, and lower ground that arrives would drop it.
+        if (std::isnan(terrainEyeElevation)) {
+            gestureHeldCenterAltitude = std::max(*gestureHeldCenterAltitude, transform.getState().getCenterAltitude());
+        }
         target = std::max(*gestureHeldCenterAltitude, eyeClearCenterAltitude());
     } else {
         if (std::isnan(terrainCenterElevation)) {

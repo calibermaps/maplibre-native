@@ -15,6 +15,7 @@
 #include <mln/util/geo.hpp>
 #include <mln/util/immutable.hpp>
 
+#include <memory>
 #include <numbers>
 #include <optional>
 #include <vector>
@@ -25,6 +26,7 @@ namespace mln {
 
 class AnnotationManager;
 class FileSource;
+class TerrainElevationIndex;
 
 class UpdateParameters {
 public:
@@ -82,6 +84,11 @@ public:
     // The center a running camera animation is headed for (Transform::getTransitionTargetCenter):
     // the renderer reports the ground there so the map can ease the center's height to it.
     std::optional<LatLng> transitionTargetCenter;
+    // In a continuous map with the center clamp on, the renderer draws a DEM tile that arrived under
+    // the eye only once the map has placed the camera with it (RenderTerrain::update): the heights the
+    // map placed this camera with, null before it had any.
+    bool cameraKeptAboveGround = false;
+    std::shared_ptr<const TerrainElevationIndex> cameraPlacedOn;
 };
 
 } // namespace mln
