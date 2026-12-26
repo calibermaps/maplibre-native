@@ -454,7 +454,7 @@ gfx::RenderbufferPixelType Enum<gfx::RenderbufferPixelType>::from(const platform
     switch (value) {
         case GL_RGBA8:
             return gfx::RenderbufferPixelType::RGBA;
-        case GL_DEPTH_COMPONENT16:
+        case GL_DEPTH_COMPONENT24:
             return gfx::RenderbufferPixelType::Depth;
         case GL_DEPTH24_STENCIL8:
             return gfx::RenderbufferPixelType::DepthStencil;
@@ -469,7 +469,7 @@ platform::GLenum Enum<gfx::RenderbufferPixelType>::to(const gfx::RenderbufferPix
         case gfx::RenderbufferPixelType::RGBA:
             return GL_RGBA8;
         case gfx::RenderbufferPixelType::Depth:
-            return GL_DEPTH_COMPONENT16;
+            return GL_DEPTH_COMPONENT24;
         case gfx::RenderbufferPixelType::DepthStencil:
             return GL_DEPTH24_STENCIL8;
     }

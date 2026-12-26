@@ -102,10 +102,9 @@ constexpr size_t renderBufferByteSize(const gfx::RenderbufferPixelType type, con
         case gfx::RenderbufferPixelType::RGBA:
             [[fallthrough]];
         case gfx::RenderbufferPixelType::DepthStencil:
-            sz *= 4;
-            break;
+            [[fallthrough]];
         case gfx::RenderbufferPixelType::Depth:
-            sz *= 2;
+            sz *= 4;
             break;
     }
     return sz;
