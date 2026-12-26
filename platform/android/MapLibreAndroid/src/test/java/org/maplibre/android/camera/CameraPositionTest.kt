@@ -181,4 +181,13 @@ class CameraPositionTest : BaseTest() {
     companion object {
         private const val DELTA = 1e-15
     }
+
+    @Test
+    fun testBuilderKeepsATiltAboveTheDefaultMaximumForARaisedMaxPitch() {
+        // The map limits the tilt to its own pitch bounds; the builder must not cut a tilt the map allows
+        // with setMaxPitchPreference (up to MAXIMUM_PITCH_LIMIT) down to the default 60.
+        Assert.assertEquals(80.0, CameraPosition.Builder().tilt(80.0).build().tilt, DELTA)
+        Assert.assertEquals(85.0, CameraPosition.Builder().tilt(90.0).build().tilt, DELTA)
+        Assert.assertEquals(0.0, CameraPosition.Builder().tilt(-5.0).build().tilt, DELTA)
+    }
 }
