@@ -1979,6 +1979,13 @@ void RenderTerrain::prepareDepthTarget(PaintParameters& parameters) {
     }
 }
 
+std::array<float, 2> RenderTerrain::depthOfDistance(const mat4& projMatrix) {
+    // z = a * w + b in clip space, whatever the point
+    const double a = projMatrix[10] / projMatrix[11];
+    const double b = projMatrix[14] - a * projMatrix[15];
+    return {static_cast<float>((a + 1.0) / 2.0), static_cast<float>(-b / 2.0)};
+}
+
 const std::shared_ptr<gfx::Texture2D>& RenderTerrain::getDepthTexture(gfx::Context& context) {
     if (depthRenderTarget && depthRenderTarget->getTexture()) {
         return depthRenderTarget->getTexture();
@@ -2478,11 +2485,12 @@ void RenderTerrain::updateInstancedDepthUBO(PaintParameters& parameters) {
     // Shared evaluated props (unpack / exaggeration / skirt offset), same as the tweaker.
     const auto zoom = std::max(parameters.state.getZoom(), 0.0);
     const float elevationOffset = static_cast<float>(util::M2PI * util::EARTH_RADIUS_M / std::pow(2.0, zoom) / 5.0);
+    const auto depth = depthOfDistance(parameters.transformParams.projMatrix);
     const shaders::TerrainEvaluatedPropsUBO propsUBO = {.unpack = getDEMUnpackVector(),
                                                         .exaggeration = getExaggeration(),
                                                         .elevation_offset = elevationOffset,
-                                                        .pad1 = 0.0f,
-                                                        .pad2 = 0.0f,
+                                                        .depth_scale = depth[0],
+                                                        .depth_offset = depth[1],
                                                         .haze_color = {0.0f, 0.0f, 0.0f, 0.0f},
                                                         .haze_ramp = {0.0f, 0.0f},
                                                         .pad3 = 0.0f,

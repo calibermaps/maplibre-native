@@ -538,6 +538,10 @@ public:
     /// far-plane placeholder while the depth pass has not rendered yet
     const std::shared_ptr<gfx::Texture2D>& getDepthTexture(gfx::Context&);
 
+    /// What the depth pass writes a fragment's depth from: window depth = [0] - [1] / w. High over the ground of a
+    /// deep zoom z and w are both large, and the rounding of their quotient would move the ground by pixels.
+    static std::array<float, 2> depthOfDistance(const mat4& projMatrix);
+
     /// The depth texture once the depth pass has drawn into a target of `size`, else null. A custom
     /// layer is handed this rather than getDepthTexture(), which may still return the 1x1 far-plane
     /// placeholder, and for which no backend texture exists before the first draw.

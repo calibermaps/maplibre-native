@@ -40,8 +40,8 @@ struct alignas(16) TerrainEvaluatedPropsUBO {
     /*  0 */ float4 unpack; // DEM unpack vector for the source's encoding
     /* 16 */ float exaggeration;
     /* 20 */ float elevation_offset;
-    /* 24 */ float pad1;
-    /* 28 */ float pad2;
+    /* 24 */ float depth_scale;
+    /* 28 */ float depth_offset;
     /* 32 */ float4 haze_color; // distance haze, premultiplied; clear when there is none
     /* 48 */ float2 haze_ramp;  // haze = clamp(x - y / view depth, 0, 1)^2
     /* 56 */ float pad3;

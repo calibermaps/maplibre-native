@@ -31,15 +31,15 @@ layout (std140) uniform TerrainEvaluatedPropsUBO {
     highp vec4 u_unpack;
     highp float u_exaggeration;
     highp float u_elevation_offset;
-    lowp float props_pad1;
-    lowp float props_pad2;
+    highp float u_depth_scale;
+    highp float u_depth_offset;
 };
 
 layout (location = 0) in vec4 a_pos; // xy = tile position, z = skirt flag (1 = skirt vertex)
 
 uniform highp sampler2DArray u_dem_array;
 
-out highp float v_depth;
+out highp vec2 v_depth_zw;
 
 void main() {
     // Instanced depth pass: one draw covers every terrain mesh tile; gl_InstanceID selects this
@@ -67,19 +67,19 @@ void main() {
                 (pos.y == 8192.0 && (edges & 4) == 0) || (pos.x == 0.0 && (edges & 8) == 0);
     float ele_delta = a_pos.z == 1.0 && !bare ? u_elevation_offset : 0.0;
     gl_Position = matrix * vec4(pos.x, pos.y, elevation - ele_delta, 1.0);
-    // Carry clip-space NDC z (not gl_FragCoord.z window depth) so the packed value is
-    // independent of glDepthRange and matches the symbol's frag.z = pos.z/pos.w, exactly
-    // as maplibre-gl-js terrain_depth does (v_depth = gl_Position.z / gl_Position.w).
-    v_depth = gl_Position.z / gl_Position.w;
+    // Carry the window depth's numerator and w, not gl_FragCoord.z, so the packed value is independent of
+    // glDepthRange. It is the depth of the distance alone, which rounds less than gl_Position.z does
+    // (RenderTerrain::depthOfDistance).
+    v_depth_zw = vec2(u_depth_scale * gl_Position.w - u_depth_offset, gl_Position.w);
 }
 )";
-    static constexpr const char* fragment = R"(in highp float v_depth;
+    static constexpr const char* fragment = R"(in highp vec2 v_depth_zw;
 void main() {
-    // v_depth is clip-space NDC z (gl_Position.z / w). Pack the window depth [0, 1] into RGBA8
+    // Pack the window depth [0, 1] into RGBA8
     // as four base-256 digits, each written as k / 255 so the unorm8 target stores it exactly
     // (the gl-js fract/bit_mask scheme stores k / 256 and loses up to 0.002 to unorm rounding).
     // Decoded by unpack_depth() in the vertex prelude for calculate_visibility().
-    highp float r = clamp(v_depth * 0.5 + 0.5, 0.0, 0.99999994) * 256.0;
+    highp float r = clamp(v_depth_zw.x / v_depth_zw.y, 0.0, 0.99999994) * 256.0;
     highp float d0 = floor(r);
     r = (r - d0) * 256.0;
     highp float d1 = floor(r);
