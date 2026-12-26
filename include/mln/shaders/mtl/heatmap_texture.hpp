@@ -93,9 +93,14 @@ half4 fragment fragmentMain(FragmentStage in [[stage_in]],
     return half4(1.0);
 #endif
 
-    float t = image.sample(image_sampler, in.pos).r;
+    // The sums the heatmap's fill shader describes. Blurred, each covers half at the edge of its shapes.
+    // A divided score of 0 reads the ramp just above 0, whose color is for ground with nothing to show.
+    const float3 sums = image.sample(image_sampler, in.pos).rgb;
+    const bool divided = sums.g > 0.0;
+    const float t = divided ? max(sums.r / sums.g, 1.5 / 256.0) : sums.r;
+    const float shown = (divided ? smoothstep(0.45, 0.55, sums.g) : 1.0) * (1.0 - smoothstep(0.45, 0.55, sums.b));
     float4 color = color_ramp.sample(color_ramp_sampler, float2(t, 0.5));
-    return half4(color * props.opacity);
+    return half4(color * props.opacity * shown);
 }
 )";
 };
@@ -134,19 +139,19 @@ FragmentStage vertex vertexMain(thread const VertexStage vertx [[stage_in]]) {
 
 // The mean of the image over the footprint of this texel, props.ratio texels of the image on each
 // side, with each texel of the image weighted by how much of it the footprint covers.
-float area(const float2 fragCoord, device const HeatmapBlurPropsUBO& props, texture2d<float, access::sample> image) {
+float3 area(const float2 fragCoord, device const HeatmapBlurPropsUBO& props, texture2d<float, access::sample> image) {
     const float2 lo = (fragCoord - 0.5) * props.ratio;
     const float2 hi = lo + props.ratio;
     const int2 first = int2(floor(lo));
     const int2 last = int2(ceil(hi)) - 1;
     const int2 size = int2(image.get_width(), image.get_height());
 
-    float sum = 0.0;
+    float3 sum = 0.0;
     for (int y = first.y; y <= last.y; y++) {
         const float wy = min(hi.y, float(y + 1)) - max(lo.y, float(y));
         for (int x = first.x; x <= last.x; x++) {
             const float wx = min(hi.x, float(x + 1)) - max(lo.x, float(x));
-            sum += wx * wy * image.read(uint2(clamp(int2(x, y), int2(0), size - 1))).r;
+            sum += wx * wy * image.read(uint2(clamp(int2(x, y), int2(0), size - 1))).rgb;
         }
     }
     return sum / (props.ratio.x * props.ratio.y);
@@ -159,7 +164,7 @@ half4 fragment fragmentMain(FragmentStage in [[stage_in]],
                             sampler image_sampler [[sampler(0)]],
                             sampler scale_sampler [[sampler(1)]]) {
     if (props.ratio.x > 0.0) {
-        return half4(area(in.position.xy, props, image), 1.0, 1.0, 1.0);
+        return half4(float4(area(in.position.xy, props, image), 1.0));
     }
 
     // Where the pixel is in the texture that is read, and on the screen. The textures have a margin
@@ -170,7 +175,7 @@ half4 fragment fragmentMain(FragmentStage in [[stage_in]],
 
     // A copy, as for the quads that add each blur into the density texture.
     if (props.sigma <= 0.0) {
-        return half4(image.sample(image_sampler, pos).r, 1.0, 1.0, 1.0);
+        return half4(float4(image.sample(image_sampler, pos).rgb, 1.0));
     }
 
     // The spread follows the ground: it is wider where a pixel of ground spans more of the screen.
@@ -178,14 +183,14 @@ half4 fragment fragmentMain(FragmentStage in [[stage_in]],
     // weight can no longer round to 0 and make a pair's offset 0 / 0.
     const float sigma = props.sigma * dot(scale.sample(scale_sampler, screen_pos).rg, props.axis);
     if (!(sigma >= 0.15)) { // also a spread that is not a number
-        return half4(image.sample(image_sampler, pos).r, 1.0, 1.0, 1.0);
+        return half4(float4(image.sample(image_sampler, pos).rgb, 1.0));
     }
 
     // One direction of a separable Gaussian, normalized so that a flat area keeps its value. Each
     // pair of neighboring taps on a side is read as one linearly filtered sample between them.
     const int reach = min(int(ceil(3.0 * sigma)), 32);
     const float k = -0.5 / (sigma * sigma);
-    float sum = image.sample(image_sampler, pos).r;
+    float3 sum = image.sample(image_sampler, pos).rgb;
     float total = 1.0;
     for (int i = 1; i <= reach; i += 2) {
         const float a = float(i);
@@ -193,12 +198,12 @@ half4 fragment fragmentMain(FragmentStage in [[stage_in]],
         const float wb = i + 1 <= reach ? exp(k * (a + 1.0) * (a + 1.0)) : 0.0;
         const float w = wa + wb;
         const float offset = a + wb / w;
-        sum += w * (image.sample(image_sampler, pos + offset * props.step).r +
-                    image.sample(image_sampler, pos - offset * props.step).r);
+        sum += w * (image.sample(image_sampler, pos + offset * props.step).rgb +
+                    image.sample(image_sampler, pos - offset * props.step).rgb);
         total += 2.0 * w;
     }
 
-    return half4(sum / total, 1.0, 1.0, 1.0);
+    return half4(float4(sum / total, 1.0));
 }
 )";
 };

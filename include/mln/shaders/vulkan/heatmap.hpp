@@ -169,7 +169,7 @@ void main() {
     const float d = -0.5 * 3.0 * 3.0 * dot(frag_extrude, frag_extrude);
     const float val = frag_weight * props.intensity * GAUSS_COEF * exp(d) * frag_visibility;
 
-    out_color = vec4(val, 1.0, 1.0, 1.0);
+    out_color = vec4(val, 0.0, 0.0, 1.0);
 }
 )";
 };
@@ -329,7 +329,7 @@ void main() {
                                erf_approx(frag_coord.x * INV_SQRT2));
     const float val = frag_weight * props.intensity * across * along;
 
-    out_color = vec4(val, 1.0, 1.0, 1.0);
+    out_color = vec4(val, 0.0, 0.0, 1.0);
 }
 )";
 };
@@ -461,7 +461,12 @@ void main() {
 #endif
 
     // Polygon coverage, which the blur passes then spread by the kernel.
-    out_color = vec4(frag_weight * props.intensity * frag_share, 1.0, 1.0, 1.0);
+    // Red adds up the score. For an app that draws a score divided by the weights that have data (app patch,
+    // not in GL JS), a negative heatmap-weight, down to -1, adds to that divisor in green instead, and one
+    // below -1 marks ground to leave clear, in blue.
+    const float divisor = frag_weight >= -1.0 ? max(-frag_weight, 0.0) : 0.0;
+    const float clear = frag_weight < -1.0 ? 1.0 : 0.0;
+    out_color = vec4(vec3(max(frag_weight, 0.0) * props.intensity, divisor, clear) * frag_share, 1.0);
 }
 )";
 };

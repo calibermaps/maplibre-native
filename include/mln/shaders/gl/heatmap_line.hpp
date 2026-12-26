@@ -128,7 +128,7 @@ highp float weight = u_weight;
     highp float across = exp(-0.5 * v_coord.y * v_coord.y);
     highp float along = 0.5 * (erf_approx((v_length - v_coord.x) * INV_SQRT2) + erf_approx(v_coord.x * INV_SQRT2));
 
-    fragColor = vec4(weight * u_intensity * across * along, 1.0, 1.0, 1.0);
+    fragColor = vec4(weight * u_intensity * across * along, 0.0, 0.0, 1.0);
 
 #ifdef OVERDRAW_INSPECTOR
     fragColor = vec4(1.0);

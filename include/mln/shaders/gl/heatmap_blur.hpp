@@ -34,19 +34,19 @@ layout (std140) uniform HeatmapBlurPropsUBO {
 
 // The mean of u_image over the footprint of this texel, u_ratio texels of u_image on each side,
 // with each texel of u_image weighted by how much of it the footprint covers.
-highp float area() {
+highp vec3 area() {
     highp vec2 lo = (gl_FragCoord.xy - 0.5) * u_ratio;
     highp vec2 hi = lo + u_ratio;
     ivec2 first = ivec2(floor(lo));
     ivec2 last = ivec2(ceil(hi)) - 1;
     ivec2 size = textureSize(u_image, 0);
 
-    highp float sum = 0.0;
+    highp vec3 sum = vec3(0.0);
     for (int y = first.y; y <= last.y; y++) {
         highp float wy = min(hi.y, float(y + 1)) - max(lo.y, float(y));
         for (int x = first.x; x <= last.x; x++) {
             highp float wx = min(hi.x, float(x + 1)) - max(lo.x, float(x));
-            sum += wx * wy * texelFetch(u_image, clamp(ivec2(x, y), ivec2(0), size - 1), 0).r;
+            sum += wx * wy * texelFetch(u_image, clamp(ivec2(x, y), ivec2(0), size - 1), 0).rgb;
         }
     }
     return sum / (u_ratio.x * u_ratio.y);
@@ -54,7 +54,7 @@ highp float area() {
 
 void main() {
     if (u_ratio.x > 0.0) {
-        fragColor = vec4(area(), 1.0, 1.0, 1.0);
+        fragColor = vec4(area(), 1.0);
         return;
     }
 
@@ -66,7 +66,7 @@ void main() {
 
     // A copy, as for the quads that add each blur into the density texture.
     if (u_sigma <= 0.0) {
-        fragColor = vec4(texture(u_image, pos).r, 1.0, 1.0, 1.0);
+        fragColor = vec4(texture(u_image, pos).rgb, 1.0);
         return;
     }
 
@@ -75,7 +75,7 @@ void main() {
     // weight can no longer round to 0 and make a pair's offset 0 / 0.
     highp float sigma = u_sigma * dot(texture(u_scale, screen_pos).rg, u_axis);
     if (!(sigma >= 0.15)) { // also a spread that is not a number
-        fragColor = vec4(texture(u_image, pos).r, 1.0, 1.0, 1.0);
+        fragColor = vec4(texture(u_image, pos).rgb, 1.0);
         return;
     }
 
@@ -83,7 +83,7 @@ void main() {
     // pair of neighboring taps on a side is read as one linearly filtered sample between them.
     int reach = min(int(ceil(3.0 * sigma)), 32);
     highp float k = -0.5 / (sigma * sigma);
-    highp float sum = texture(u_image, pos).r;
+    highp vec3 sum = texture(u_image, pos).rgb;
     highp float total = 1.0;
     for (int i = 1; i <= reach; i += 2) {
         highp float a = float(i);
@@ -91,11 +91,11 @@ void main() {
         highp float wb = i + 1 <= reach ? exp(k * (a + 1.0) * (a + 1.0)) : 0.0;
         highp float w = wa + wb;
         highp float offset = a + wb / w;
-        sum += w * (texture(u_image, pos + offset * u_step).r + texture(u_image, pos - offset * u_step).r);
+        sum += w * (texture(u_image, pos + offset * u_step).rgb + texture(u_image, pos - offset * u_step).rgb);
         total += 2.0 * w;
     }
 
-    fragColor = vec4(sum / total, 1.0, 1.0, 1.0);
+    fragColor = vec4(sum / total, 1.0);
 }
 )";
 };

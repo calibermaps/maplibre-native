@@ -185,7 +185,7 @@ half4 fragment fragmentMain(FragmentStage in [[stage_in]],
     const float d = -0.5 * 3.0 * 3.0 * dot(in.extrude, in.extrude);
     const float val = in.weight * props.intensity * GAUSS_COEF * exp(d) * in.visibility;
 
-    return half4(val, 1.0, 1.0, 1.0);
+    return half4(val, 0.0, 0.0, 1.0);
 }
 )";
 };
@@ -305,7 +305,7 @@ half4 fragment fragmentMain(FragmentStage in [[stage_in]],
     const float along = 0.5 * (erf_approx((in.length - in.coord.x) * INV_SQRT2) + erf_approx(in.coord.x * INV_SQRT2));
     const float val = in.weight * props.intensity * across * along;
 
-    return half4(val, 1.0, 1.0, 1.0);
+    return half4(val, 0.0, 0.0, 1.0);
 }
 )";
 };
@@ -397,7 +397,12 @@ half4 fragment fragmentMain(FragmentStage in [[stage_in]],
 #endif
 
     // Polygon coverage, which the blur passes then spread by the kernel.
-    return half4(in.weight * props.intensity * in.share, 1.0, 1.0, 1.0);
+    // Red adds up the score. For an app that draws a score divided by the weights that have data (app patch,
+    // not in GL JS), a negative heatmap-weight, down to -1, adds to that divisor in green instead, and one
+    // below -1 marks ground to leave clear, in blue.
+    const float divisor = in.weight >= -1.0 ? max(-in.weight, 0.0) : 0.0;
+    const float clear = in.weight < -1.0 ? 1.0 : 0.0;
+    return half4(float4(float3(max(in.weight, 0.0) * props.intensity, divisor, clear) * in.share, 1.0));
 }
 )";
 };

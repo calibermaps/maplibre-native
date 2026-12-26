@@ -1,0 +1,295 @@
+{
+ "version": 8,
+ "metadata": {
+  "test": {
+   "width": 256,
+   "height": 128,
+   "description": "Negative weights divide the sum by the weights that have data: the west is 0.7 and the middle 0.5. The far east has data and scores 0, so it is black, not clear. Weights below -1 leave ground clear, as is ground where nothing has data."
+  }
+ },
+ "center": [
+  0,
+  0
+ ],
+ "zoom": 2.5,
+ "sources": {
+  "geojson": {
+   "type": "geojson",
+   "data": {
+    "type": "FeatureCollection",
+    "features": [
+     {
+      "type": "Feature",
+      "properties": {
+       "w": 0.3
+      },
+      "geometry": {
+       "type": "Polygon",
+       "coordinates": [
+        [
+         [
+          -12,
+          -8
+         ],
+         [
+          12,
+          -8
+         ],
+         [
+          12,
+          8
+         ],
+         [
+          -12,
+          8
+         ],
+         [
+          -12,
+          -8
+         ]
+        ]
+       ]
+      }
+     },
+     {
+      "type": "Feature",
+      "properties": {
+       "w": -0.6
+      },
+      "geometry": {
+       "type": "Polygon",
+       "coordinates": [
+        [
+         [
+          -12,
+          -8
+         ],
+         [
+          12,
+          -8
+         ],
+         [
+          12,
+          8
+         ],
+         [
+          -12,
+          8
+         ],
+         [
+          -12,
+          -8
+         ]
+        ]
+       ]
+      }
+     },
+     {
+      "type": "Feature",
+      "properties": {
+       "w": 0.4
+      },
+      "geometry": {
+       "type": "Polygon",
+       "coordinates": [
+        [
+         [
+          -12,
+          -8
+         ],
+         [
+          0,
+          -8
+         ],
+         [
+          0,
+          8
+         ],
+         [
+          -12,
+          8
+         ],
+         [
+          -12,
+          -8
+         ]
+        ]
+       ]
+      }
+     },
+     {
+      "type": "Feature",
+      "properties": {
+       "w": -0.4
+      },
+      "geometry": {
+       "type": "Polygon",
+       "coordinates": [
+        [
+         [
+          -12,
+          -8
+         ],
+         [
+          0,
+          -8
+         ],
+         [
+          0,
+          8
+         ],
+         [
+          -12,
+          8
+         ],
+         [
+          -12,
+          -8
+         ]
+        ]
+       ]
+      }
+     },
+     {
+      "type": "Feature",
+      "properties": {
+       "w": -2
+      },
+      "geometry": {
+       "type": "Polygon",
+       "coordinates": [
+        [
+         [
+          -8,
+          -3
+         ],
+         [
+          -4,
+          -3
+         ],
+         [
+          -4,
+          3
+         ],
+         [
+          -8,
+          3
+         ],
+         [
+          -8,
+          -3
+         ]
+        ]
+       ]
+      }
+     },
+     {
+      "type": "Feature",
+      "properties": {
+       "w": -2
+      },
+      "geometry": {
+       "type": "Polygon",
+       "coordinates": [
+        [
+         [
+          4,
+          -3
+         ],
+         [
+          8,
+          -3
+         ],
+         [
+          8,
+          3
+         ],
+         [
+          4,
+          3
+         ],
+         [
+          4,
+          -3
+         ]
+        ]
+       ]
+      }
+     },
+     {
+      "type": "Feature",
+      "properties": {
+       "w": -1
+      },
+      "geometry": {
+       "type": "Polygon",
+       "coordinates": [
+        [
+         [
+          14,
+          -8
+         ],
+         [
+          18,
+          -8
+         ],
+         [
+          18,
+          8
+         ],
+         [
+          14,
+          8
+         ],
+         [
+          14,
+          -8
+         ]
+        ]
+       ]
+      }
+     }
+    ]
+   }
+  }
+ },
+ "layers": [
+  {
+   "id": "background",
+   "type": "background",
+   "paint": {
+    "background-color": "#ff0000"
+   }
+  },
+  {
+   "id": "heatmap",
+   "type": "heatmap",
+   "source": "geojson",
+   "layout": {
+    "heatmap-geometry-mode": "polygon"
+   },
+   "paint": {
+    "heatmap-weight": [
+     "get",
+     "w"
+    ],
+    "heatmap-radius": 6,
+    "heatmap-color": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "heatmap-density"
+     ],
+     0,
+     "rgba(0,0,0,0)",
+     0.003,
+     "#000000",
+     1,
+     "#ffffff"
+    ]
+   }
+  }
+ ]
+}

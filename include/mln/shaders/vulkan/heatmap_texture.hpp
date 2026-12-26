@@ -64,9 +64,14 @@ void main() {
     return;
 #endif
 
-    const float t = texture(image_sampler, frag_position).r;
+    // The sums the heatmap's fill shader describes. Blurred, each covers half at the edge of its shapes.
+    // A divided score of 0 reads the ramp just above 0, whose color is for ground with nothing to show.
+    const vec3 sums = texture(image_sampler, frag_position).rgb;
+    const bool divided = sums.g > 0.0;
+    const float t = divided ? max(sums.r / sums.g, 1.5 / 256.0) : sums.r;
+    const float shown = (divided ? smoothstep(0.45, 0.55, sums.g) : 1.0) * (1.0 - smoothstep(0.45, 0.55, sums.b));
     const vec4 color = texture(color_ramp_sampler, vec2(t, 0.5));
-    out_color = color * props.opacity;
+    out_color = color * props.opacity * shown;
 }
 )";
 };
@@ -120,19 +125,19 @@ layout(set = DRAWABLE_IMAGE_SET_INDEX, binding = 4) uniform sampler2D scale_samp
 
 // The mean of the image over the footprint of this texel, props.ratio texels of the image on each
 // side, with each texel of the image weighted by how much of it the footprint covers.
-float area() {
+vec3 area() {
     const vec2 lo = (gl_FragCoord.xy - 0.5) * props.ratio;
     const vec2 hi = lo + props.ratio;
     const ivec2 first = ivec2(floor(lo));
     const ivec2 last = ivec2(ceil(hi)) - 1;
     const ivec2 size = textureSize(image_sampler, 0);
 
-    float sum = 0.0;
+    vec3 sum = vec3(0.0);
     for (int y = first.y; y <= last.y; y++) {
         const float wy = min(hi.y, float(y + 1)) - max(lo.y, float(y));
         for (int x = first.x; x <= last.x; x++) {
             const float wx = min(hi.x, float(x + 1)) - max(lo.x, float(x));
-            sum += wx * wy * texelFetch(image_sampler, clamp(ivec2(x, y), ivec2(0), size - 1), 0).r;
+            sum += wx * wy * texelFetch(image_sampler, clamp(ivec2(x, y), ivec2(0), size - 1), 0).rgb;
         }
     }
     return sum / (props.ratio.x * props.ratio.y);
@@ -140,7 +145,7 @@ float area() {
 
 void main() {
     if (props.ratio.x > 0.0) {
-        out_color = vec4(area(), 1.0, 1.0, 1.0);
+        out_color = vec4(area(), 1.0);
         return;
     }
 
@@ -152,7 +157,7 @@ void main() {
 
     // A copy, as for the quads that add each blur into the density texture.
     if (props.sigma <= 0.0) {
-        out_color = vec4(texture(image_sampler, pos).r, 1.0, 1.0, 1.0);
+        out_color = vec4(texture(image_sampler, pos).rgb, 1.0);
         return;
     }
 
@@ -161,7 +166,7 @@ void main() {
     // weight can no longer round to 0 and make a pair's offset 0 / 0.
     const float sigma = props.sigma * dot(texture(scale_sampler, screen_pos).rg, props.axis);
     if (!(sigma >= 0.15)) { // also a spread that is not a number
-        out_color = vec4(texture(image_sampler, pos).r, 1.0, 1.0, 1.0);
+        out_color = vec4(texture(image_sampler, pos).rgb, 1.0);
         return;
     }
 
@@ -169,7 +174,7 @@ void main() {
     // pair of neighboring taps on a side is read as one linearly filtered sample between them.
     const int reach = min(int(ceil(3.0 * sigma)), 32);
     const float k = -0.5 / (sigma * sigma);
-    float sum = texture(image_sampler, pos).r;
+    vec3 sum = texture(image_sampler, pos).rgb;
     float total = 1.0;
     for (int i = 1; i <= reach; i += 2) {
         const float a = float(i);
@@ -177,12 +182,12 @@ void main() {
         const float wb = i + 1 <= reach ? exp(k * (a + 1.0) * (a + 1.0)) : 0.0;
         const float w = wa + wb;
         const float offset = a + wb / w;
-        sum += w * (texture(image_sampler, pos + offset * props.step).r +
-                    texture(image_sampler, pos - offset * props.step).r);
+        sum += w * (texture(image_sampler, pos + offset * props.step).rgb +
+                    texture(image_sampler, pos - offset * props.step).rgb);
         total += 2.0 * w;
     }
 
-    out_color = vec4(sum / total, 1.0, 1.0, 1.0);
+    out_color = vec4(sum / total, 1.0);
 }
 )";
 };

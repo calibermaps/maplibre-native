@@ -130,7 +130,7 @@ highp float weight = u_weight;
     float d = -0.5 * 3.0 * 3.0 * dot(v_extrude, v_extrude);
     float val = weight * u_intensity * GAUSS_COEF * exp(d) * v_visibility;
 
-    fragColor = vec4(val, 1.0, 1.0, 1.0);
+    fragColor = vec4(val, 0.0, 0.0, 1.0);
 
 #ifdef OVERDRAW_INSPECTOR
     fragColor = vec4(1.0);
