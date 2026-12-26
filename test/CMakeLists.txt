@@ -61,6 +61,7 @@ add_library(
     ${PROJECT_SOURCE_DIR}/test/renderer/terrain_ground_background.test.cpp
     ${PROJECT_SOURCE_DIR}/test/renderer/terrain_line_edges.test.cpp
     ${PROJECT_SOURCE_DIR}/test/renderer/terrain_source_cover.test.cpp
+    ${PROJECT_SOURCE_DIR}/test/renderer/terrain_tile_warming.test.cpp
     ${PROJECT_SOURCE_DIR}/test/renderer/terrain_skirt_edges.test.cpp
     ${PROJECT_SOURCE_DIR}/test/renderer/terrain_skirt_shared.test.cpp
     ${PROJECT_SOURCE_DIR}/test/renderer/terrain_unseen_tiles.test.cpp

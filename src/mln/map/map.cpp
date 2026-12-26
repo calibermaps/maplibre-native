@@ -703,6 +703,15 @@ TerrainLoadMode Map::getTerrainLoadMode() const {
     return impl->terrainLoadMode;
 }
 
+void Map::setTerrainFetchAhead(bool enabled) {
+    impl->terrainFetchAhead = enabled;
+    impl->onUpdate();
+}
+
+bool Map::getTerrainFetchAhead() const {
+    return impl->terrainFetchAhead;
+}
+
 void Map::setTerrainSkirtLength(TerrainSkirtLength length) {
     impl->terrainSkirtLength = length;
 }

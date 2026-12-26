@@ -227,6 +227,16 @@ static NSString *const MLNTerrainTestStyleWithoutTerrain =
   XCTAssertEqual(self.mapView.terrainLoadMode, MLNTerrainLoadModeQuality);
 }
 
+- (void)testTerrainFetchesTilesAheadDefaultsToNoAndRoundTrips {
+  XCTAssertFalse(self.mapView.terrainFetchesTilesAhead);
+
+  self.mapView.terrainFetchesTilesAhead = YES;
+  XCTAssertTrue(self.mapView.terrainFetchesTilesAhead);
+
+  self.mapView.terrainFetchesTilesAhead = NO;
+  XCTAssertFalse(self.mapView.terrainFetchesTilesAhead);
+}
+
 - (void)testTerrainSkirtLengthDefaultsToAutoAndRoundTrips {
   XCTAssertEqual(self.mapView.terrainSkirtLength, MLNTerrainSkirtLengthAuto);
 
