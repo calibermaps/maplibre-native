@@ -8,6 +8,8 @@
 #include <mln/map/map_options.hpp>
 #include <mln/map/mode.hpp>
 #include <mln/renderer/renderer.hpp>
+#include <mln/style/layers/heatmap_layer.hpp>
+#include <mln/style/sources/geojson_source.hpp>
 #include <mln/style/style.hpp>
 #include <mln/util/image.hpp>
 #include <mln/util/run_loop.hpp>
@@ -46,6 +48,11 @@ struct RedLayer {
     std::string source;
     std::string layer;
 };
+
+RedLayer nothingRed() {
+    return {.source = R"({"type": "geojson", "data": {"type": "FeatureCollection", "features": []}})",
+            .layer = R"({"id": "red", "type": "fill", "source": "red"})"};
+}
 
 /// A polygon in tiles no deeper than `maxZoom`
 [[maybe_unused]] RedLayer redFill(int maxZoom) {
@@ -157,6 +164,28 @@ void expectRedAfterAPan(RedMap& red) {
 TEST(TerrainDrape, APanBakesAnImageSource) {
     RedMap red(256, redImage(), TerrainLoadMode::Quality);
     expectRedAfterAPan(red);
+}
+
+// A heatmap is drawn on the screen, not into the drapes, but its uniforms were set only in the frames that
+// bake them: added over drapes that stand still it did not show, and a change of its opacity did not either.
+TEST(TerrainDrape, AHeatmapShowsWhileTheDrapesStandStill) {
+    RedMap red(256, nothingRed(), TerrainLoadMode::Quality);
+    red.map.jumpTo(view(9.95, 15.0));
+    red.pump(std::chrono::seconds(3));
+    ASSERT_EQ(red.redShare(), 0.0);
+
+    auto source = std::make_unique<style::GeoJSONSource>("heat");
+    source->setGeoJSON(mapbox::geometry::geometry<double>{mapbox::geometry::point<double>{9.95, 46.0}});
+    red.map.getStyle().addSource(std::move(source));
+    auto layer = std::make_unique<style::HeatmapLayer>("heat", "heat");
+    layer->setHeatmapRadius(600.0f);
+    layer->setHeatmapIntensity(1000.0f);
+    red.map.getStyle().addLayer(std::move(layer));
+    EXPECT_GT(red.redWithin(std::chrono::seconds(10)), 0.99) << "the heatmap that was added";
+
+    static_cast<style::HeatmapLayer*>(red.map.getStyle().getLayer("heat"))->setHeatmapOpacity(0.5f);
+    red.pump(std::chrono::seconds(2));
+    EXPECT_EQ(red.redShare(), 0.0) << "the heatmap at half opacity";
 }
 
 // On the Android emulator the renderer throws every layer's drawables away and builds them again on every

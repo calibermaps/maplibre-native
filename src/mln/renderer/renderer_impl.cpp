@@ -518,8 +518,10 @@ void Renderer::Impl::render(const RenderTree& renderTree, const std::shared_ptr<
             const auto lastIDs = lastDrapedDrawableIDs.find(&layerGroup);
             const bool rebuilt = ids != drapedDrawableIDs.end() &&
                                  (lastIDs == lastDrapedDrawableIDs.end() || lastIDs->second != ids->second);
-            const bool skipDrapedTweaker = terrainActive && !drapedContentChanged && !rebuilt &&
-                                           layerGroup.shouldRenderToTerrain();
+            // Only tile groups are draped: a heatmap's or a plugin's group is drawn on the screen itself.
+            const bool draped = layerGroup.getType() == LayerGroupBase::Type::TileLayerGroup &&
+                                layerGroup.shouldRenderToTerrain();
+            const bool skipDrapedTweaker = terrainActive && draped && !drapedContentChanged && !rebuilt;
             if (!skipDrapedTweaker) {
                 layerGroup.runTweakers(renderTree, parameters);
             }
