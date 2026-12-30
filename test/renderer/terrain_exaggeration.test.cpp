@@ -146,8 +146,20 @@ struct RidgeMap {
     }
 
     // A continuous map draws by itself as the loop runs: the frame once it has stayed the same for a second.
+    // It gives up once 30 s and 300 frames have both gone by (software GL on a loaded machine drew too few
+    // frames in 30 s), or after 15 minutes in any case.
     PremultipliedImage settleContinuous() {
         const auto start = std::chrono::steady_clock::now();
+        const auto frames = [&] {
+            gfx::BackendScope guard{*frontend.getBackend()};
+            return frontend.getBackend()->getContext().renderingStats().numFrames;
+        };
+        const auto startFrames = frames();
+        const auto waiting = [&] {
+            const auto elapsed = std::chrono::steady_clock::now() - start;
+            return elapsed < std::chrono::minutes(15) &&
+                   (elapsed < std::chrono::seconds(30) || frames() - startFrames < 300);
+        };
         const auto pump = [&](std::chrono::milliseconds duration) {
             const auto end = std::chrono::steady_clock::now() + duration;
             while (std::chrono::steady_clock::now() < end) {
@@ -160,16 +172,16 @@ struct RidgeMap {
             return frontend.readStillImage();
         };
         // Nothing can be read back before the first frame is drawn: Vulkan has no image to read till then.
-        while (frontend.getFrameTime() == 0 && std::chrono::steady_clock::now() - start < std::chrono::seconds(30)) {
+        while (frontend.getFrameTime() == 0 && std::chrono::steady_clock::now() - start < std::chrono::minutes(15)) {
             pump(std::chrono::milliseconds(8));
         }
         if (frontend.getFrameTime() == 0) {
-            ADD_FAILURE() << "the map drew no frame in 30 s";
+            ADD_FAILURE() << "the map drew no frame in 15 minutes";
             return PremultipliedImage(frontend.getSize());
         }
         PremultipliedImage last = read();
         int unchanged = 0;
-        while (std::chrono::steady_clock::now() - start < std::chrono::seconds(30)) {
+        while (waiting()) {
             pump(std::chrono::milliseconds(250));
             PremultipliedImage now = read();
             unchanged = std::memcmp(now.data.get(), last.data.get(), now.bytes()) == 0 ? unchanged + 1 : 0;

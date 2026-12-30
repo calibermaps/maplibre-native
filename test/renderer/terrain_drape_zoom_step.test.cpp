@@ -152,6 +152,10 @@ TEST(TerrainDrape, CrossingALevelMatchesFreshTerrainDrawables) {
     observer.didBecomeIdleCallback = [&] {
         idle = true;
     };
+    long frames = 0;
+    observer.didFinishRenderingFrameCallback = [&](MapObserver::RenderFrameStatus) {
+        ++frames;
+    };
     // A phone-sized view, in the load mode the phone app uses.
     HeadlessFrontend frontend{{402, 874}, 1};
     MapAdapter map(
@@ -172,16 +176,23 @@ TEST(TerrainDrape, CrossingALevelMatchesFreshTerrainDrawables) {
         return frontend.readStillImage();
     };
     // True once the frame has stayed the same for a second and a half and the map has said it is idle;
-    // false if a minute passes first. A frame that merely stopped changing, with tiles still on the
-    // way, does not count.
+    // false once a minute and 300 frames have both gone by first (software GL on a loaded machine drew too
+    // few frames in a minute), or after 15 minutes in any case. A frame that merely stopped changing, with
+    // tiles still on the way, does not count.
     // The idle flag is cleared before each change, not here: a change can finish within the pump
     // after it, and the map does not say it is idle again until something else changes.
     const auto settle = [&] {
         const auto start = std::chrono::steady_clock::now();
+        const long startFrames = frames;
         pump(std::chrono::milliseconds(500)); // a frame is drawn before the first read (Vulkan asserts on none)
         PremultipliedImage last = read();
         int unchanged = 0;
-        while (std::chrono::steady_clock::now() - start < std::chrono::seconds(60)) {
+        const auto waiting = [&] {
+            const auto elapsed = std::chrono::steady_clock::now() - start;
+            return elapsed < std::chrono::minutes(15) &&
+                   (elapsed < std::chrono::seconds(60) || frames - startFrames < 300);
+        };
+        while (waiting()) {
             if (unchanged >= 6 && idle) return true;
             pump(std::chrono::milliseconds(250));
             PremultipliedImage now = read();

@@ -707,10 +707,11 @@ struct TerrainTransitionTest {
 
     double altitude() { return map.getCameraOptions({}).centerAltitude.value_or(0.0); }
 
-    // Renders until the clamp has put the centre on the 1000 m plateau under Innsbruck.
+    // Renders until the clamp has put the centre on the 1000 m plateau under Innsbruck. It gives up once
+    // 10 s and 100 frames have both gone by: software GL on a loaded machine drew a frame or two in 10 s.
     bool settleOnPlateau() {
         const auto deadline = Clock::now() + Seconds(10);
-        while (Clock::now() < deadline) {
+        for (int frame = 0; frame < 100 || Clock::now() < deadline; ++frame) {
             renderFrame();
             if (std::abs(altitude() - plateauMeters) < 5.0) {
                 return true;
