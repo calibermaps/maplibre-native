@@ -470,10 +470,18 @@ Framebuffer Context::createFramebuffer(const gfx::Renderbuffer<gfx::Renderbuffer
     return {.size = color.getSize(), .framebuffer = std::move(fbo)};
 }
 
-std::optional<MultisampledFramebuffer> Context::createMultisampledFramebuffer(const Size size,
-                                                                              const gfx::TextureChannelDataType type,
-                                                                              const uint32_t maxSamples) {
+std::shared_ptr<MultisampledFramebuffer> Context::getMultisampledFramebuffer(Size size,
+                                                                             const gfx::TextureChannelDataType type,
+                                                                             const uint32_t maxSamples) {
     MLN_TRACE_FUNC();
+
+    if (const auto shared = multisampledFramebuffer.lock();
+        shared && shared->type == type && shared->maxSamples == maxSamples) {
+        if (shared->size.width >= size.width && shared->size.height >= size.height) {
+            return shared;
+        }
+        size = {std::max(shared->size.width, size.width), std::max(shared->size.height, size.height)};
+    }
 
     const platform::GLenum format = type == gfx::TextureChannelDataType::UnsignedByte
                                         ? GL_RGBA8
@@ -492,7 +500,7 @@ std::optional<MultisampledFramebuffer> Context::createMultisampledFramebuffer(co
         }
     }
     if (samples < 2) {
-        return std::nullopt;
+        return nullptr;
     }
 
     RenderbufferID id = 0;
@@ -506,29 +514,42 @@ std::optional<MultisampledFramebuffer> Context::createMultisampledFramebuffer(co
     auto fbo = createFramebuffer();
     bindFramebuffer = fbo;
     MBGL_CHECK_ERROR(glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, renderbuffer));
-    checkFramebuffer();
-    return MultisampledFramebuffer{
-        .size = size, .framebuffer = std::move(fbo), .renderbuffer = std::move(renderbuffer)};
+    if (MBGL_CHECK_ERROR(glCheckFramebufferStatus(GL_FRAMEBUFFER)) != GL_FRAMEBUFFER_COMPLETE) {
+        // As without the memory for it, whose error the next allocation must not take for its own
+        glGetError();
+        return nullptr;
+    }
+    auto result = std::make_shared<MultisampledFramebuffer>(
+        MultisampledFramebuffer{.size = size,
+                                .type = type,
+                                .maxSamples = maxSamples,
+                                .framebuffer = std::move(fbo),
+                                .renderbuffer = std::move(renderbuffer)});
+    multisampledFramebuffer = result;
+    return result;
 }
 
 void Context::resolveFramebuffer(const MultisampledFramebuffer& source, const Framebuffer& target) {
     MLN_TRACE_FUNC();
 
-    assert(source.size == target.size);
+    assert(source.size.width >= target.size.width && source.size.height >= target.size.height);
     // A blit is clipped to the scissor box, so take it away.
     scissorTest = {.x = 0, .y = 0, .width = 0, .height = 0};
     bindFramebuffer = target.framebuffer;
     MBGL_CHECK_ERROR(glBindFramebuffer(GL_READ_FRAMEBUFFER, source.framebuffer));
     MBGL_CHECK_ERROR(glBlitFramebuffer(0,
                                        0,
-                                       source.size.width,
-                                       source.size.height,
+                                       target.size.width,
+                                       target.size.height,
                                        0,
                                        0,
                                        target.size.width,
                                        target.size.height,
                                        GL_COLOR_BUFFER_BIT,
                                        GL_NEAREST));
+    // Spare a tile-based GPU writing the samples to memory.
+    const platform::GLenum color = GL_COLOR_ATTACHMENT0;
+    MBGL_CHECK_ERROR(glInvalidateFramebuffer(GL_READ_FRAMEBUFFER, 1, &color));
     // Read from the target again, as `bindFramebuffer` expects.
     MBGL_CHECK_ERROR(glBindFramebuffer(GL_READ_FRAMEBUFFER, target.framebuffer));
 }

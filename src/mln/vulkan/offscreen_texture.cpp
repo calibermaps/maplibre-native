@@ -31,8 +31,14 @@ public:
     }
 
     ~OffscreenTextureResource() noexcept override {
-        framebuffer.reset();
-        renderPass.reset();
+        // An earlier frame may still be drawing with them.
+        backend.getContext<Context>().enqueueDeletion(
+            [oldFramebuffer = framebuffer.release(), oldRenderPass = renderPass.release()](auto& context_) {
+                const auto& device = context_.getBackend().getDevice();
+                const auto& dispatcher = context_.getBackend().getDispatcher();
+                device->destroyFramebuffer(oldFramebuffer, nullptr, dispatcher);
+                device->destroyRenderPass(oldRenderPass, nullptr, dispatcher);
+            });
         multisampledTexture.reset();
         colorTexture.reset();
 
@@ -41,7 +47,7 @@ public:
 
     void bind() override {
         auto& texture = static_cast<Texture2D&>(*colorTexture);
-        bool dirty = texture.isDirty();
+        const bool dirty = texture.isDirty();
 
         colorTexture->create();
         if (multisampledTexture) {
@@ -50,7 +56,6 @@ public:
             if (multisampled.getSize() != texture.getSize()) {
                 multisampled.setSize(texture.getSize());
             }
-            dirty = dirty || multisampled.isDirty();
             multisampledTexture->create();
         }
         createRenderPass();
