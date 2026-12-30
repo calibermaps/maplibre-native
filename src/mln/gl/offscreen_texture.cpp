@@ -56,15 +56,17 @@ public:
         // The texture may have been given a new size since it was made: make it and its framebuffer again
         // at that size, as the Metal, Vulkan and WebGPU offscreen textures do.
         if (framebuffer && framebuffer->size != texture->getSize()) {
-            multisampled.reset();
             framebuffer.reset();
+        }
+        if (samples > 1) {
+            multisampled = context.getMultisampledFramebuffer(texture->getSize(), type, samples);
+            if (!multisampled) {
+                samples = 1;
+            }
         }
         if (!framebuffer) {
             size = texture->getSize();
             texture->create();
-            if (samples > 1) {
-                multisampled = context.createMultisampledFramebuffer(size, type, samples);
-            }
             // With several samples to each pixel there is no depth or stencil, which would need as many.
             if (stencil && !multisampled) {
                 // Combined depth/stencil, as maplibre-gl-js attaches to its render-to-texture
@@ -112,7 +114,7 @@ private:
     std::optional<gfx::Renderbuffer<gfx::RenderbufferPixelType::DepthStencil>> depthStencilBuffer;
     uint32_t samples = 1;
     std::optional<gl::Framebuffer> framebuffer;
-    std::optional<gl::MultisampledFramebuffer> multisampled;
+    std::shared_ptr<gl::MultisampledFramebuffer> multisampled;
 };
 
 OffscreenTexture::OffscreenTexture(gl::Context& context,

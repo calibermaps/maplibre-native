@@ -71,7 +71,7 @@ public:
     }
 
     ~OffscreenTextureResource() noexcept override {
-        context.renderingStats().memTextures -= multisampledBytes;
+        setMultisampledBytes(0);
         context.renderingStats().numFrameBuffers--;
     }
 
@@ -181,8 +181,7 @@ public:
             return;
         }
         multisampledTexture.reset();
-        context.renderingStats().memTextures -= multisampledBytes;
-        multisampledBytes = 0;
+        setMultisampledBytes(0);
 
         const auto& device = context.getBackend().getDevice();
         NS::UInteger count = 1;
@@ -212,10 +211,19 @@ public:
         multisampledTexture = NS::TransferPtr(device->newTexture(desc.get()));
 
         if (multisampledTexture && !memoryless) {
-            multisampledBytes = static_cast<int>(texture->width() * texture->height() * count *
-                                                 colorTexture->getPixelStride());
-            context.renderingStats().memTextures += multisampledBytes;
+            setMultisampledBytes(
+                static_cast<int>(texture->width() * texture->height() * count * colorTexture->getPixelStride()));
         }
+    }
+
+    // Threads that parse tiles count their textures too, under a lock.
+    void setMultisampledBytes(const int bytes) {
+        if (bytes == multisampledBytes) {
+            return;
+        }
+        context.threadSafeAccessRenderingStats(
+            [&](gfx::RenderingStats& stats) { stats.memTextures += bytes - multisampledBytes; });
+        multisampledBytes = bytes;
     }
 
     void setSamples(const uint32_t samples_) { samples = samples_; }
