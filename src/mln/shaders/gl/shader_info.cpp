@@ -302,6 +302,7 @@ const std::vector<AttributeInfo> HeatmapTextureShaderInfo::attributes = {
 const std::vector<TextureInfo> HeatmapTextureShaderInfo::textures = {
     TextureInfo{"u_image", idHeatmapImageTexture},
     TextureInfo{"u_color_ramp", idHeatmapColorRampTexture},
+    TextureInfo{"u_depth", idHeatmapDepthTexture},
 };
 
 // Heatmap Blur
