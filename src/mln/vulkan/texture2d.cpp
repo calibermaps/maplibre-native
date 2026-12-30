@@ -505,7 +505,7 @@ void Texture2D::transitionToTransferWriteLayout(const vk::UniqueCommandBuffer& b
         srcMask = vk::PipelineStageFlagBits::eTopOfPipe;
     } else if (imageLayout == vk::ImageLayout::eShaderReadOnlyOptimal) {
         barrier.setSrcAccessMask(vk::AccessFlagBits::eShaderRead);
-        srcMask = vk::PipelineStageFlagBits::eFragmentShader;
+        srcMask = vk::PipelineStageFlagBits::eVertexShader | vk::PipelineStageFlagBits::eFragmentShader;
     } else if (imageLayout == vk::ImageLayout::eGeneral) {
         barrier.setSrcAccessMask(vk::AccessFlagBits::eTransferWrite);
         srcMask = vk::PipelineStageFlagBits::eTransfer;
@@ -564,8 +564,9 @@ void Texture2D::transitionToShaderReadLayout(const vk::UniqueCommandBuffer& buff
                              .setDstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
                              .setSubresourceRange({vk::ImageAspectFlagBits::eColor, 0, getMipLevels(), 0, 1});
 
+    // Vertex shaders read textures too, as the terrain's do its heights.
     buffer->pipelineBarrier(vk::PipelineStageFlagBits::eTransfer,
-                            vk::PipelineStageFlagBits::eFragmentShader,
+                            vk::PipelineStageFlagBits::eVertexShader | vk::PipelineStageFlagBits::eFragmentShader,
                             {},
                             nullptr,
                             nullptr,
