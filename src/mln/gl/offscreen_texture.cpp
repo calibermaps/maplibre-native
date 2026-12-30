@@ -42,6 +42,9 @@ public:
 
     void swap() override {
         // Presented once the render pass that drew into the texture is over, so once per render
+        if (multisampled && framebuffer) {
+            context.resolveFramebuffer(*multisampled, *framebuffer);
+        }
         if (mipmapped && framebuffer) {
             static_cast<gl::Texture2D*>(texture.get())->generateMipmaps();
             context.renderingStats().numMipmapChainsBuilt++;
@@ -82,12 +85,6 @@ public:
         context.activeTextureUnit = 0;
         context.scissorTest = {.x = 0, .y = 0, .width = 0, .height = 0};
         context.viewport = {.x = 0, .y = 0, .size = size};
-    }
-
-    void swap() override {
-        if (multisampled && framebuffer) {
-            context.resolveFramebuffer(*multisampled, *framebuffer);
-        }
     }
 
     void setSamples(const uint32_t samples_) { samples = samples_; }
