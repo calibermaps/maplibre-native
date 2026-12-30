@@ -5,6 +5,7 @@
 #include <mln/renderer/layers/render_heatmap_layer.hpp>
 #include <mln/util/constants.hpp>
 #include <mln/util/math.hpp>
+#include <mln/util/subdivision.hpp>
 
 #ifdef _MSC_VER
 #pragma warning(push)
@@ -64,6 +65,7 @@ float radiusLevel(const float radius) {
 HeatmapBucket::HeatmapBucket(const BucketParameters& parameters,
                              const std::vector<Immutable<style::LayerProperties>>& layers)
     : mode(parameters.mode),
+      subdivisionGranularity(parameters.subdivisionGranularity),
       geometryMode(layersGeometryMode(layers)),
       zoom(parameters.tileID.overscaledZ) {
     for (const auto& layer : layers) {
@@ -207,7 +209,7 @@ void HeatmapBucket::addFeature(const GeometryTileFeature& feature,
     const auto type = feature.getType();
     if (fillsPolygons() && type == FeatureType::Polygon) {
         const auto before = fillVertices.elements();
-        addPolygons(geometry);
+        addPolygons(geometry, canonical);
         // A polygon with no part in the tile adds no vertices, and its radius no blur.
         if (fillVertices.elements() != before) {
             for (auto& pair : fillPaintPropertyBinders) {
@@ -300,7 +302,17 @@ void HeatmapBucket::addPoints(const GeometryCollection& geometry) {
 void HeatmapBucket::addLines(const GeometryCollection& geometry, const CanonicalTileID& canonical) {
     const bool bottomRow = canonical.y == (1u << canonical.z) - 1;
     const auto bottom = static_cast<int16_t>(bottomRow ? util::EXTENT + 1 : util::EXTENT);
-    for (const auto& line : util::clipLines(geometry, 0, 0, util::EXTENT, bottom)) {
+    // On the globe a line is split where it crosses the edges of the cells the tile is divided into, to follow it.
+    const auto granularity = subdivisionGranularity.line.getGranularityForZoomLevel(canonical.z);
+    const bool split = util::GLOBE_ENABLED && granularity >= 2;
+    GeometryCollection subdivided;
+    if (split) {
+        subdivided.reserve(geometry.size());
+        for (const auto& line : geometry) {
+            subdivided.push_back(util::subdivideVertexLine(line, granularity));
+        }
+    }
+    for (const auto& line : util::clipLines(split ? subdivided : geometry, 0, 0, util::EXTENT, bottom)) {
         for (std::size_t i = 1; i < line.size(); ++i) {
             addLineSegment(line[i - 1], line[i]);
         }
@@ -354,7 +366,8 @@ float HeatmapBucket::getQueryRadius(const RenderLayer& layer) const {
 
 // Triangulates the part of each polygon inside the tile. Its coverage is drawn from these triangles
 // and then blurred by the kernel.
-void HeatmapBucket::addPolygons(const GeometryCollection& geometry) {
+void HeatmapBucket::addPolygons(const GeometryCollection& geometry, const CanonicalTileID& canonical) {
+    const auto granularity = subdivisionGranularity.fill.getGranularityForZoomLevel(canonical.z);
     for (auto& polygon : classifyRings(geometry)) {
         // Optimize polygons with many interior rings for earcut tessellation.
         limitHoles(polygon, 500);
@@ -373,17 +386,31 @@ void HeatmapBucket::addPolygons(const GeometryCollection& geometry) {
             continue;
         }
 
-        std::size_t totalVertices = 0;
-        for (const auto& ring : clipped) {
-            totalVertices += ring.size();
+        // On the globe a polygon is split at the edges of the cells the tile is divided into, to follow it, and at
+        // the edge of the world reaches the pole.
+        std::vector<uint32_t> indices;
+        if (!util::GLOBE_ENABLED || granularity < 2) {
+            indices = mapbox::earcut(clipped);
+        } else {
+            auto result = util::subdividePolygon(clipped, canonical, granularity, /*generateOutlineLines=*/false);
+            indices = std::move(result.triangleIndices);
+            GeometryCoordinates corners;
+            corners.reserve(result.vertices.size() / 2);
+            for (std::size_t i = 0; i + 1 < result.vertices.size(); i += 2) {
+                corners.emplace_back(result.vertices[i], result.vertices[i + 1]);
+            }
+            clipped = GeometryCollection{std::move(corners)};
         }
-        constexpr std::size_t maxVertices = std::numeric_limits<uint16_t>::max();
-        const std::vector<uint32_t> indices = mapbox::earcut(clipped);
         // A ring that clipping has left with no area, such as one along the edge of a tile, has no
         // triangles, and adds nothing.
         if (indices.empty()) {
             continue;
         }
+        std::size_t totalVertices = 0;
+        for (const auto& ring : clipped) {
+            totalVertices += ring.size();
+        }
+        constexpr std::size_t maxVertices = std::numeric_limits<uint16_t>::max();
 
         if (totalVertices > maxVertices) {
             addLargePolygon(clipped, indices);

@@ -4,6 +4,7 @@
 #include <mln/renderer/paint_property_binder.hpp>
 #include <mln/map/mode.hpp>
 #include <mln/tile/geometry_tile_data.hpp>
+#include <mln/util/subdivision_granularity.hpp>
 #include <mln/gfx/vertex_buffer.hpp>
 #include <mln/gfx/index_buffer.hpp>
 #include <mln/shaders/segment.hpp>
@@ -138,6 +139,8 @@ public:
     std::map<std::string, HeatmapBinders> fillPaintPropertyBinders;
 
     const MapMode mode;
+    /// How finely lines and polygons are split, so that they follow the globe
+    const SubdivisionGranularitySetting subdivisionGranularity;
     const style::HeatmapGeometryModeType geometryMode;
 
 private:
@@ -151,7 +154,7 @@ private:
     void addPoints(const GeometryCollection&);
     void addLines(const GeometryCollection&, const CanonicalTileID&);
     void addLineSegment(Point<int16_t> start, Point<int16_t> end);
-    void addPolygons(const GeometryCollection&);
+    void addPolygons(const GeometryCollection&, const CanonicalTileID&);
     void addLargePolygon(const GeometryCollection& rings, const std::vector<uint32_t>& indices);
 
     /// Records in `polygonRadii` the radius that the layer `layerID` draws a polygon feature with:

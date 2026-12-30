@@ -759,7 +759,7 @@ void RenderHeatmapLayer::update(gfx::ShaderRegistry& shaders,
 
                 if (!heatmapLineShader) {
                     heatmapLineShader = heatmapLineShaderGroup->getOrCreateShader(
-                        context, propertiesAsUniforms, gfx::ProjectionVariant::Mercator);
+                        context, propertiesAsUniforms, projectionVariant);
                 }
                 if (heatmapLineShader) {
                     if (const auto& attr = lineVertexAttrs->set(idHeatmapSegmentVertexAttribute)) {
@@ -811,7 +811,7 @@ void RenderHeatmapLayer::update(gfx::ShaderRegistry& shaders,
 #endif
             if (!heatmapFillShader) {
                 heatmapFillShader = heatmapFillShaderGroup->getOrCreateShader(
-                    context, propertiesAsUniforms, gfx::ProjectionVariant::Mercator);
+                    context, propertiesAsUniforms, projectionVariant);
             }
             if (!heatmapFillShader) {
                 break;

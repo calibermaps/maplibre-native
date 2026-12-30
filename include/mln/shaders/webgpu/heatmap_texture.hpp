@@ -135,6 +135,10 @@ struct HeatmapBlurPropsUBO {
     clip_to_ground_w: vec4<f32>,
     image_share: vec2<f32>,
     screen_share: vec2<f32>,
+    globe_eye: vec4<f32>, // w is globe_eye_height
+    globe_ray: vec4<f32>, // w is globe_transition
+    globe_ray_x: vec4<f32>, // w is globe_pixel
+    globe_ray_y: vec4<f32>,
 };
 
 @group(0) @binding(5) var<uniform> props: HeatmapBlurPropsUBO;
@@ -177,6 +181,37 @@ fn groundScale(ndc: vec2<f32>) -> vec2<f32> {
     return vec2<f32>(length(across), length(down));
 }
 
+// The same on the globe, from the steps that the ground takes, where the line of sight meets it, from one pixel
+// of the screen to the next, across and down.
+fn globeScale(ndc: vec2<f32>) -> vec2<f32> {
+    let eye = props.globe_eye.xyz;
+    let ray = props.globe_ray.xyz + ndc.x * props.globe_ray_x.xyz + ndc.y * props.globe_ray_y.xyz;
+    let b = dot(ray, eye);
+    let d = b * b - dot(ray, ray) * props.globe_eye.w;
+    if (b >= 0.0 || d <= 0.0) {
+        return vec2<f32>(0.0, 0.0);
+    }
+    let slant = sqrt(d);
+    let t = props.globe_eye.w / (slant - b);
+    let up = eye + t * ray;
+    let across = (props.globe_ray_x.xyz + ray * (dot(props.globe_ray_x.xyz, up) / slant)) * t / props.half_size.x;
+    let down = (props.globe_ray_y.xyz + ray * (dot(props.globe_ray_y.xyz, up) / slant)) * t / props.half_size.y;
+    return props.globe_ray_x.w * vec2<f32>(length(down), length(across)) / length(cross(across, down));
+}
+
+// Between the two projections the ground is drawn between them too, and so is its scale.
+fn drawnGroundScale(ndc: vec2<f32>) -> vec2<f32> {
+    let transition = props.globe_ray.w;
+    var scale = vec2<f32>(0.0, 0.0);
+    if (transition < 1.0) {
+        scale = groundScale(ndc);
+    }
+    if (transition > 0.0) {
+        scale = mix(scale, globeScale(ndc), transition);
+    }
+    return scale;
+}
+
 @fragment
 fn main(in: FragmentInput) -> @location(0) vec4<f32> {
     if (props.ratio.x > 0.0) {
@@ -197,7 +232,7 @@ fn main(in: FragmentInput) -> @location(0) vec4<f32> {
     // The spread follows the ground: it is wider where a pixel of ground spans more of the screen.
     // Below 0.15 texels a neighbor's weight is under 1e-9, so a copy is exact, and the first tap's
     // weight can no longer round to 0 and make a pair's offset 0 / 0.
-    let sigma = props.sigma * dot(groundScale(ndc), props.axis);
+    let sigma = props.sigma * dot(drawnGroundScale(ndc), props.axis);
     if (!(sigma >= 0.15)) { // also a spread that is not a number
         return vec4<f32>(textureSampleLevel(image_texture, texture_sampler, pos, 0.0).r, 1.0, 1.0, 1.0);
     }

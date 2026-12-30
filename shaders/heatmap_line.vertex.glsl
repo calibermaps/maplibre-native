@@ -37,7 +37,8 @@ void main(void) {
 
     // The kernel is a Gaussian with sigma = radius / 3, in tile units, as for a point, which takes a
     // negative radius as its size too.
-    highp float sigma = abs(radius) / 3.0 * u_extrude_scale;
+    // On the globe a tile unit spans less ground towards the poles, so sigma follows the segment's latitude, as in GL JS.
+    highp float sigma = abs(radius) / 3.0 * u_extrude_scale * projectLineThickness((start.y + end.y) * 0.5);
     highp float reach = sqrt(max(-2.0 * log(ZERO / max(weight * u_intensity, ZERO)), 0.0));
     highp float len = length(end - start);
     highp vec2 dir = (end - start) / len;
@@ -51,5 +52,10 @@ void main(void) {
     v_coord = vec2(along, across) / sigma;
     v_length = len / sigma;
 
+#ifdef PROJECTION_GLOBE
+    // On the globe the quad is projected onto the sphere, as in GL JS.
+    gl_Position = projectTileWithElevation(pos, 0.0);
+#else
     gl_Position = u_matrix * vec4(pos, 0, 1);
+#endif
 }
