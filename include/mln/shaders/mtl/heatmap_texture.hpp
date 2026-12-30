@@ -40,27 +40,6 @@ struct alignas(16) HeatmapBlurPropsUBO {
     /* 12 */ float pad1;
     /* 16 */ float2 axis;
     /* 24 */ float2 ratio;
-    /* 32 */ float2 image_share;
-    /* 40 */ float2 screen_share;
-    /* 48 */
-};
-static_assert(sizeof(HeatmapBlurPropsUBO) == 3 * 16, "wrong size");
-
-)";
-
-constexpr auto heatmapBlurShaderPrelude = R"(
-
-enum {
-    idHeatmapBlurPropsUBO = drawableReservedUBOCount,
-    heatmapBlurUBOCount
-};
-
-struct alignas(16) HeatmapBlurPropsUBO {
-    /*  0 */ float2 step;
-    /*  8 */ float sigma;
-    /* 12 */ float pad1;
-    /* 16 */ float2 axis;
-    /* 24 */ float2 ratio;
     /* 32 */ float4 ground_to_clip;
     /* 48 */ float2 ground_to_clip_w;
     /* 56 */ float2 half_size;
