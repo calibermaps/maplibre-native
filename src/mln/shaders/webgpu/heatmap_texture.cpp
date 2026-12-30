@@ -24,5 +24,12 @@ const std::array<AttributeInfo, 1> HeatmapBlurShaderSource::attributes = {
 const std::array<TextureInfo, 2> HeatmapBlurShaderSource::textures = {TextureInfo{0, idHeatmapImageTexture},
                                                                       TextureInfo{2, idHeatmapScaleTexture}};
 
+using HeatmapBlurShaderSource = ShaderSource<BuiltIn::HeatmapBlurShader, gfx::Backend::Type::WebGPU>;
+
+const std::array<AttributeInfo, 1> HeatmapBlurShaderSource::attributes = {
+    AttributeInfo{5, gfx::AttributeDataType::Short2, idHeatmapPosVertexAttribute},
+};
+const std::array<TextureInfo, 1> HeatmapBlurShaderSource::textures = {TextureInfo{0, idHeatmapImageTexture}};
+
 } // namespace shaders
 } // namespace mln

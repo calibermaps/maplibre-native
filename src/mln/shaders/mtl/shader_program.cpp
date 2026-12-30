@@ -9,6 +9,7 @@
 #include <mln/mtl/vertex_attribute.hpp>
 #include <mln/shaders/program_parameters.hpp>
 #include <mln/shaders/shader_manifest.hpp>
+#include <mln/util/hash.hpp>
 #include <mln/util/logging.hpp>
 
 #include <Metal/MTLLibrary.hpp>
@@ -85,14 +86,25 @@ MTLRenderPipelineStatePtr ShaderProgram::getRenderPipelineState(const gfx::Rende
                                                                 const MTLVertexDescriptorPtr& vertexDescriptor,
                                                                 const gfx::ColorMode& colorMode,
                                                                 const std::optional<std::size_t> reuseHash) const {
-    auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
-
     const auto& renderableResource = renderable.getResource<RenderableResource>();
+    const auto& rpd = renderableResource.getRenderPassDescriptor();
+
+    // A pipeline must match the sample count of the target it draws into, and one shader draws into both the
+    // multisampled view and single-sampled offscreen targets.
+    NS::UInteger sampleCount = 1;
+    if (rpd) {
+        if (auto* colorTarget = rpd->colorAttachments()->object(0)) {
+            if (auto* tex = colorTarget->texture()) {
+                sampleCount = tex->sampleCount();
+            }
+        }
+    }
+    auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
 
     auto colorFormat = MTL::PixelFormat::PixelFormatBGRA8Unorm;
     std::optional<MTL::PixelFormat> depthFormat = std::nullopt;
     std::optional<MTL::PixelFormat> stencilFormat = std::nullopt;
-    if (const auto& rpd = renderableResource.getRenderPassDescriptor()) {
+    if (rpd) {
         if (auto* colorTarget = rpd->colorAttachments()->object(0)) {
             if (auto* tex = colorTarget->texture()) {
                 colorFormat = tex->pixelFormat();
@@ -114,14 +126,15 @@ MTLRenderPipelineStatePtr ShaderProgram::getRenderPipelineState(const gfx::Rende
     // reuse hash covers the colour mode and vertex layout; fold the renderable's colour, depth
     // and stencil formats in too, or a state built for the BGRA8 + stencil screen gets reused for
     // an RGBA8 offscreen target (terrain drape targets, hillshade prepare targets) and Metal's
-    // API validation aborts on the mismatch.
+    // API validation aborts on the mismatch. The sample count is part of it for the same reason.
     std::optional<std::size_t> cacheKey;
     if (reuseHash.has_value()) {
         cacheKey = mln::util::hash(
             reuseHash.value(),
             static_cast<std::size_t>(colorFormat),
             static_cast<std::size_t>(depthFormat.value_or(MTL::PixelFormat::PixelFormatInvalid)),
-            static_cast<std::size_t>(stencilFormat.value_or(MTL::PixelFormat::PixelFormatInvalid)));
+            static_cast<std::size_t>(stencilFormat.value_or(MTL::PixelFormat::PixelFormatInvalid)),
+            sampleCount);
         if (auto it = renderPipelineStateCache.find(*cacheKey); it != renderPipelineStateCache.end()) {
             return it->second;
         }
@@ -172,6 +185,8 @@ MTLRenderPipelineStatePtr ShaderProgram::getRenderPipelineState(const gfx::Rende
         desc->setStencilAttachmentPixelFormat(*stencilFormat);
     }
 
+    desc->setRasterSampleCount(sampleCount);
+
     NS::Error* error = nullptr;
     const auto& device = backend.getDevice();
     auto rps = NS::TransferPtr(device->newRenderPipelineState(desc.get(), &error));
@@ -183,7 +198,7 @@ MTLRenderPipelineStatePtr ShaderProgram::getRenderPipelineState(const gfx::Rende
         assert(false);
     }
 
-    if (reuseHash.has_value()) {
+    if (cacheKey.has_value()) {
         // store the value for future reuse
         renderPipelineStateCache[*cacheKey] = rps;
     }

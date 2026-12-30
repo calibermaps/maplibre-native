@@ -152,5 +152,8 @@
     "render-tests/terrain/tile-stiching": "graded against maplibre-gl-js; with gl-js's tile zooms (45 tiles at zooms 11 to 15) it scores 0.0028: the outlines of far ridges differ from gl-js's by about a pixel",
     "render-tests/terrain/rtt-mipmap-minification/pitch-70": "graded against maplibre-gl-js; native draws ground in the top 9 rows where gl-js draws nothing, and the checkerboard's fine pattern differs in places (0.06 against the 0.001 allowed)",
     "render-tests/terrain/fill-extrusion-vertical-gradient-pattern": "native now draws the patterned fill-extrusion on terrain, but the pattern on its walls is shifted against maplibre-gl-js (about half a pattern period up and a few pixels sideways); cause not found yet",
-    "render-tests/terrain/low-zoom": "native draws a black frame at zoom 0 with exaggeration 1000 until https://github.com/maplibre/maplibre-native/pull/5045; with it, native requests raster tiles gl-js does not, which are not in the fixtures"
+    "render-tests/terrain/low-zoom": "native draws a black frame at zoom 0 with exaggeration 1000 until https://github.com/maplibre/maplibre-native/pull/5045; with it, native requests raster tiles gl-js does not, which are not in the fixtures",
+    "render-tests/heatmap-geometry-mode/line/unclosed-ring": "the GeoJSON parser rejects a ring of fewer than 4 points",
+    "render-tests/heatmap-geometry-mode/line/world-edges": "the lowest zoom is 0, not -1; see line/world-edges-zoom-0",
+    "render-tests/heatmap-geometry-mode/polygon/unclosed-ring": "the GeoJSON parser rejects a ring of fewer than 4 points"
 }

@@ -152,13 +152,6 @@
         "uses_ubos": true
     },
     {
-        "name": "HeatmapScaleShader",
-        "header": "heatmap_scale",
-        "glsl_vert": "heatmap_scale.vertex.glsl",
-        "glsl_frag": "heatmap_scale.fragment.glsl",
-        "uses_ubos": true
-    },
-    {
         "name": "HillshadePrepareShader",
         "header": "hillshade_prepare",
         "glsl_vert": "hillshade_prepare.vertex.glsl",

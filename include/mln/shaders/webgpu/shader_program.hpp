@@ -138,7 +138,8 @@ protected:
                                       const gfx::ColorMode& colorMode,
                                       const gfx::DepthMode& depthMode,
                                       const gfx::StencilMode& stencilMode,
-                                      gfx::DrawModeType drawModeType);
+                                      gfx::DrawModeType drawModeType,
+                                      uint32_t sampleCount);
 
     void analyzeShaderBindings(const std::string& source, WGPUShaderStage stage);
     void rebuildBindGroupLayouts();

@@ -11,7 +11,6 @@
 #include <mln/gfx/render_pass.hpp>
 #include <mln/util/math.hpp>
 #include <mln/util/intersection_tests.hpp>
-#include <mln/util/projection.hpp>
 
 #include <mln/renderer/layers/heatmap_layer_tweaker.hpp>
 #include <mln/renderer/layers/heatmap_texture_layer_tweaker.hpp>
@@ -193,7 +192,7 @@ void RenderHeatmapLayer::markLayerRenderable(bool willRender, UniqueChangeReques
 }
 
 void RenderHeatmapLayer::releasePolygonTargets(UniqueChangeRequestVec& changes) {
-    if (polygonBlurTargets.empty() && !groundScaleTarget) {
+    if (polygonBlurTargets.empty()) {
         return;
     }
     for (const auto& blur : polygonBlurTargets) {
@@ -204,12 +203,6 @@ void RenderHeatmapLayer::releasePolygonTargets(UniqueChangeRequestVec& changes) 
     }
     polygonBlurTargets.clear();
     removePolygonCompositeGroups(0);
-    if (groundScaleTarget) {
-        stats.drawablesRemoved += groundScaleTarget->getLayerGroup(0)->getDrawableCount();
-        activateRenderTarget(groundScaleTarget, false, changes);
-        groundScaleTarget.reset();
-        groundScaleTweaker.reset();
-    }
     polygonPassesStale = true;
 }
 
@@ -224,9 +217,6 @@ void RenderHeatmapLayer::removePolygonCompositeGroups(const std::size_t first) {
 
 std::vector<RenderTargetPtr> RenderHeatmapLayer::orderedRenderTargets() const {
     std::vector<RenderTargetPtr> targets;
-    if (groundScaleTarget) {
-        targets.push_back(groundScaleTarget);
-    }
     for (const auto& blur : polygonBlurTargets) {
         for (const auto* target : blur.targets()) {
             if (*target) {
@@ -241,10 +231,9 @@ std::vector<RenderTargetPtr> RenderHeatmapLayer::orderedRenderTargets() const {
 }
 
 void RenderHeatmapLayer::activateRenderTargets(bool activate, UniqueChangeRequestVec& changes) {
-    // Render targets render in the order they were added. The ground scale goes first, which the
-    // polygon blurs read. Each polygon blur's passes read the one before and the last adds into the
-    // density texture, so they go next, in order, and the density texture's target last. Removing them all first puts
-    // them back in that order.
+    // Render targets render in the order they were added. Each polygon blur's passes read the one
+    // before and the last adds into the density texture, so they go first, in order, and the density
+    // texture's target last. Removing them all first puts them back in that order.
     const auto targets = orderedRenderTargets();
     for (const auto& target : targets) {
         activateRenderTarget(target, false, changes);
@@ -264,7 +253,6 @@ std::size_t RenderHeatmapLayer::removeTile(RenderPass renderPass, const Overscal
         }
     };
     remove(renderTarget);
-    remove(groundScaleTarget);
     for (const auto& blur : polygonBlurTargets) {
         remove(blur.polygonTarget());
     }
@@ -283,7 +271,6 @@ std::size_t RenderHeatmapLayer::removeAllDrawables() {
         }
     };
     clear(renderTarget, 0);
-    clear(groundScaleTarget, 0);
     for (auto index = PolygonCompositeLayerIndex; renderTarget && renderTarget->getLayerGroup(index); ++index) {
         clear(renderTarget, index);
     }
@@ -303,14 +290,6 @@ constexpr auto HeatmapLineShaderGroupName = "HeatmapLineShader";
 constexpr auto HeatmapFillShaderGroupName = "HeatmapFillShader";
 constexpr auto HeatmapTextureShaderGroupName = "HeatmapTextureShader";
 constexpr auto HeatmapBlurShaderGroupName = "HeatmapBlurShader";
-constexpr auto HeatmapScaleShaderGroupName = "HeatmapScaleShader";
-
-// How many times smaller than the screen, in physical pixels, the ground scale texture is, as in GL JS.
-// The scale changes slowly across the screen, and the blur reads it with linear filtering.
-constexpr int GroundScaleTextureScale = 4;
-
-// The cells along each side of the grid that a tile's ground is drawn into the ground scale texture with.
-constexpr int GroundScaleGridCells = 32;
 
 // The spread of the polygon blur in texels of its own textures. Their size is chosen from the radius
 // so that the blur always spans about this many texels, which keeps its cost the same at every
@@ -334,6 +313,11 @@ constexpr int PolygonMaxScale = 16;
 // texel it covers, rather than all of it or none depending on where the texels fall, which would make
 // its heat change as the map moves.
 constexpr int MaxPolygonAreaRatio = 8;
+
+// The most samples to each texel that polygons are drawn with, as in GL JS, so that one narrower than a
+// texel adds about the part of it that it covers, rather than all of it or none depending on whether
+// it covers the texel's center.
+constexpr uint32_t PolygonSamples = 4;
 
 // The widest spread, in texels, that the blur shader reaches 3 sigma for: it reaches at most
 // PolygonMaxBlurReach texels to each side. Past this the polygon textures get coarser rather than the
@@ -530,12 +514,9 @@ void RenderHeatmapLayer::update(gfx::ShaderRegistry& shaders,
     const auto pixelRatio = paintParameters.pixelRatio;
     const auto screenSize = Size{static_cast<uint32_t>(std::lround(viewportSize.width * pixelRatio)),
                                  static_cast<uint32_t>(std::lround(viewportSize.height * pixelRatio))};
-    // Over terrain the density texture holds a flat view of the ground, which spreads on the screen where a slope
-    // faces the camera, so on a screen of few pixels it has as many as the screen.
-    const int densityScale = paintParameters.terrain && pixelRatio < 2.0f ? 1 : GeometryDensityScale;
     const auto size = impl_cast(baseImpl).geometryMode() == HeatmapGeometryModeType::Point
                           ? Size{viewportSize.width / 2, viewportSize.height / 2}
-                          : scaledSize(screenSize, densityScale);
+                          : scaledSize(screenSize, GeometryDensityScale);
 
     // Set up a render target
     if (!renderTarget) {
@@ -593,34 +574,30 @@ void RenderHeatmapLayer::update(gfx::ShaderRegistry& shaders,
     // Here any ancestor counts, not only the direct parent. Only a parent with data for this layer
     // counts: one without draws nothing in their place.
     std::unordered_set<OverscaledTileID> drawnTiles;
-    int lowestDrawnZ = std::numeric_limits<int>::max();
     for (const RenderTile& tile : *renderTiles) {
         if (getRenderDataForPass(tile, renderPass)) {
             drawnTiles.insert(tile.getOverscaledTileID());
-            lowestDrawnZ = std::min(lowestDrawnZ, static_cast<int>(tile.getOverscaledTileID().overscaledZ));
         }
     }
-    // For each render tile, in order, whether a tile above it is drawn in its place.
-    std::vector<bool> parentDrawn;
-    parentDrawn.reserve(renderTiles->size());
-    for (const RenderTile& tile : *renderTiles) {
-        const auto& tileID = tile.getOverscaledTileID();
-        bool found = false;
-        for (int z = tileID.overscaledZ - 1; z >= lowestDrawnZ && !found; --z) {
-            found = drawnTiles.contains(tileID.scaledTo(static_cast<uint8_t>(z)));
+    // Whether a tile above the tile is drawn in its place.
+    const auto parentDrawn = [&](const OverscaledTileID& tileID) {
+        for (int z = tileID.overscaledZ - 1; z >= 0; --z) {
+            if (drawnTiles.contains(tileID.scaledTo(static_cast<uint8_t>(z)))) {
+                return true;
+            }
         }
-        parentDrawn.push_back(found);
-    }
+        return false;
+    };
 
     // The blurs that polygons are drawn with, from the radii of the polygons of the tiles drawn.
     std::vector<const HeatmapBucket*> polygonBuckets;
-    for (std::size_t t = 0; t < renderTiles->size(); ++t) {
-        const LayerRenderData* renderData = getRenderDataForPass((*renderTiles)[t], renderPass);
+    for (const RenderTile& tile : *renderTiles) {
+        const LayerRenderData* renderData = getRenderDataForPass(tile, renderPass);
         if (!renderData) {
             continue;
         }
         const auto& bucket = static_cast<const HeatmapBucket&>(*renderData->bucket);
-        if (!bucket.fillSegments.empty() && !parentDrawn[t]) {
+        if (!bucket.fillSegments.empty() && !parentDrawn(tile.getOverscaledTileID())) {
             polygonBuckets.push_back(&bucket);
         }
     }
@@ -638,7 +615,7 @@ void RenderHeatmapLayer::update(gfx::ShaderRegistry& shaders,
         blurSizes.push_back(
             polygonTextureSizes(screenSize, scale, 3.0f * sigma * largestScale / static_cast<float>(scale)));
     }
-    updatePolygonTargets(context, blurSizes, screenSize, changes);
+    updatePolygonTargets(context, blurSizes, changes);
 
     for (const auto& blur : polygonBlurTargets) {
         auto* group = static_cast<TileLayerGroup*>(blur.polygonTarget()->getLayerGroup(0).get());
@@ -859,9 +836,9 @@ void RenderHeatmapLayer::update(gfx::ShaderRegistry& shaders,
         }
     }
 
-    for (std::size_t t = 0; t < renderTiles->size(); ++t) {
-        const auto& tileID = (*renderTiles)[t].get().getOverscaledTileID();
-        const bool enabled = !parentDrawn[t];
+    for (const RenderTile& tile : *renderTiles) {
+        const auto& tileID = tile.getOverscaledTileID();
+        const bool enabled = !parentDrawn(tileID);
         const auto enable = [&](gfx::Drawable& drawable) {
             drawable.setEnabled(enabled);
         };
@@ -873,8 +850,7 @@ void RenderHeatmapLayer::update(gfx::ShaderRegistry& shaders,
     }
 
     if (!polygonBlurTargets.empty()) {
-        updateGroundScale(context, shaders);
-        updatePolygonPasses(context, shaders, paintParameters, ladder);
+        updatePolygonPasses(context, shaders, pixelRatio, ladder);
     }
 
     // Set up texture layer group
@@ -959,36 +935,8 @@ void RenderHeatmapLayer::ensureTextureQuad() {
 
 void RenderHeatmapLayer::updatePolygonTargets(gfx::Context& context,
                                               const std::vector<HeatmapPolygonTextureSizes>& sizes,
-                                              const Size& screenSize,
                                               UniqueChangeRequestVec& changes) {
-    if (sizes.empty()) {
-        releasePolygonTargets(changes);
-        return;
-    }
-
     bool changed = false;
-    const auto groundScaleSize = scaledSize(screenSize, GroundScaleTextureScale);
-    if (!groundScaleTarget) {
-        groundScaleTarget = context.createRenderTarget(
-            groundScaleSize, gfx::TextureChannelDataType::HalfFloat, /*stencil=*/false);
-        auto group = groundScaleTarget
-                         ? context.createTileLayerGroup(0, /*initialCapacity=*/64, getID(), /*renderToTerrain=*/false)
-                         : nullptr;
-        if (!group) {
-            groundScaleTarget.reset();
-            return;
-        }
-        groundScaleTweaker = std::make_shared<HeatmapLayerTweaker>(getID(), evaluatedProperties);
-        group->addLayerTweaker(groundScaleTweaker);
-        groundScaleTarget->addLayerGroup(group, /*replace=*/true);
-        groundScaleTarget->getTexture()->setSamplerConfiguration({.filter = gfx::TextureFilterType::Linear,
-                                                                  .wrapU = gfx::TextureWrapType::Clamp,
-                                                                  .wrapV = gfx::TextureWrapType::Clamp});
-        changed = true;
-    } else if (groundScaleTarget->getTexture()->getSize() != groundScaleSize) {
-        groundScaleTarget->getTexture()->setSize(groundScaleSize);
-        polygonPassesStale = true;
-    }
     const auto release = [&](const PolygonBlurTargets& blur) {
         for (const auto* target : blur.targets()) {
             activateRenderTarget(*target, false, changes);
@@ -1024,6 +972,7 @@ void RenderHeatmapLayer::updatePolygonTargets(gfx::Context& context,
         if ((!sized.areaSize.isEmpty() && !blur.area) || !blur.coverage || !blur.blur || !blur.blurred) {
             break;
         }
+        blur.polygonTarget()->setSamples(PolygonSamples);
 
         // Polygons are drawn into a tile layer group; each later pass is one quad in a group of its own.
         bool created = true;
@@ -1078,6 +1027,10 @@ void RenderHeatmapLayer::updatePolygonTargets(gfx::Context& context,
         if (!blur.tweaker) {
             blur.tweaker = std::make_shared<HeatmapLayerTweaker>(getID(), evaluatedProperties);
             blur.polygonTarget()->getLayerGroup(0)->addLayerTweaker(blur.tweaker);
+            blur.acrossTweaker = std::make_shared<HeatmapBlurTweaker>(getID(), evaluatedProperties);
+            blur.blur->getLayerGroup(0)->addLayerTweaker(blur.acrossTweaker);
+            blur.downTweaker = std::make_shared<HeatmapBlurTweaker>(getID(), evaluatedProperties);
+            blur.blurred->getLayerGroup(0)->addLayerTweaker(blur.downTweaker);
         }
     }
 
@@ -1101,106 +1054,9 @@ void RenderHeatmapLayer::updatePolygonTargets(gfx::Context& context,
     }
 }
 
-void RenderHeatmapLayer::ensureGroundScaleMeshes() {
-    if (groundScaleMeshes[0].vertices) {
-        return;
-    }
-    // Grids GroundScaleGridCells cells across and `rows` down, from tile coordinate `top` down to `bottom`. The
-    // quads past the edges of the world span the part of the 16-bit range of tile coordinates that lies past
-    // their edge, about four tiles, short of the two coordinates that mark a vertex at a pole.
-    const auto makeGrid = [](const int top, const int bottom, const int rows) {
-        constexpr int cells = GroundScaleGridCells;
-        GroundScaleMesh mesh;
-        mesh.vertices = std::make_shared<TextureVertexVector>();
-        mesh.indices = std::make_shared<gfx::IndexVector<gfx::Triangles>>();
-        for (int row = 0; row <= rows; ++row) {
-            for (int column = 0; column <= cells; ++column) {
-                mesh.vertices->emplace_back(
-                    HeatmapBucket::textureVertex({static_cast<int16_t>(util::EXTENT * column / cells),
-                                                  static_cast<int16_t>(top + (bottom - top) * row / rows)}));
-            }
-        }
-        for (int row = 0; row < rows; ++row) {
-            for (int column = 0; column < cells; ++column) {
-                const auto corner = static_cast<uint16_t>(row * (cells + 1) + column);
-                const auto below = static_cast<uint16_t>(corner + cells + 1);
-                mesh.indices->emplace_back(corner, static_cast<uint16_t>(corner + 1), below);
-                mesh.indices->emplace_back(static_cast<uint16_t>(corner + 1), below, static_cast<uint16_t>(below + 1));
-            }
-        }
-        mesh.segments.emplace_back(0, 0, mesh.vertices->elements(), mesh.indices->elements());
-        return mesh;
-    };
-    groundScaleMeshes = {makeGrid(0, static_cast<int>(util::EXTENT), GroundScaleGridCells),
-                         makeGrid(-32767, 0, 1),
-                         makeGrid(static_cast<int>(util::EXTENT), 32766, 1)};
-}
-
-void RenderHeatmapLayer::updateGroundScale(gfx::Context& context, gfx::ShaderRegistry& shaders) {
-    if (!groundScaleTarget) {
-        return;
-    }
-    auto& group = static_cast<TileLayerGroup&>(*groundScaleTarget->getLayerGroup(0));
-    stats.drawablesRemoved += group.removeDrawablesIf(
-        [&](gfx::Drawable& drawable) { return drawable.getTileID() && !hasRenderTile(*drawable.getTileID()); });
-
-    if (!heatmapScaleShaderGroup) {
-        heatmapScaleShaderGroup = shaders.getShaderGroup(HeatmapScaleShaderGroupName);
-    }
-    const auto shader = heatmapScaleShaderGroup ? heatmapScaleShaderGroup->getOrCreateShader(context, {}) : nullptr;
-    if (!shader) {
-        return;
-    }
-    ensureGroundScaleMeshes();
-
-    // Each render tile draws its ground, and a tile on the top or bottom row of the world the ground past
-    // that edge too. Where a tile and one above it are both drawn they draw the same ground.
-    constexpr auto renderPass = RenderPass::Translucent;
-    for (const RenderTile& tile : *renderTiles) {
-        const auto& tileID = tile.getOverscaledTileID();
-        bool found = false;
-        group.visitDrawables(renderPass, tileID, [&](gfx::Drawable&) { found = true; });
-        if (found) {
-            continue;
-        }
-        const auto lastRow = (1u << tileID.canonical.z) - 1;
-        for (std::size_t m = 0; m < groundScaleMeshes.size(); ++m) {
-            if ((m == 1 && tileID.canonical.y != 0) || (m == 2 && tileID.canonical.y != lastRow)) {
-                continue;
-            }
-            const auto& mesh = groundScaleMeshes[m];
-            auto vertexAttrs = context.createVertexAttributeArray();
-            if (const auto& attr = vertexAttrs->set(idHeatmapPosVertexAttribute)) {
-                attr->setSharedRawData(mesh.vertices,
-                                       offsetof(HeatmapTextureLayoutVertex, a1),
-                                       /*vertexOffset=*/0,
-                                       sizeof(HeatmapTextureLayoutVertex),
-                                       gfx::AttributeDataType::Short2);
-            }
-            auto builder = context.createDrawableBuilder("heatmapScale");
-            builder->setShader(std::static_pointer_cast<gfx::ShaderProgramBase>(shader));
-            builder->setEnableDepth(false);
-            builder->setColorMode(gfx::ColorMode::unblended());
-            builder->setCullFaceMode(gfx::CullFaceMode::disabled());
-            builder->setRenderPass(renderPass);
-            builder->setVertexAttributes(std::move(vertexAttrs));
-            builder->setRawVertices({}, mesh.vertices->elements(), gfx::AttributeDataType::Short2);
-            builder->setSegments(gfx::Triangles(), mesh.indices, mesh.segments.data(), mesh.segments.size());
-            builder->flush(context);
-            for (auto& drawable : builder->clearDrawables()) {
-                drawable->setTileID(tileID);
-                drawable->setLayerTweaker(groundScaleTweaker);
-                drawable->setRenderTile(renderTilesOwner, &tile);
-                group.addDrawable(renderPass, tileID, std::move(drawable));
-                ++stats.drawablesAdded;
-            }
-        }
-    }
-}
-
 void RenderHeatmapLayer::updatePolygonPasses(gfx::Context& context,
                                              gfx::ShaderRegistry& shaders,
-                                             const PaintParameters& paintParameters,
+                                             const float pixelRatio,
                                              const HeatmapPolygonBlurLadder& ladder) {
     if (!heatmapBlurShader) {
         heatmapBlurShader = context.getGenericShader(shaders, HeatmapBlurShaderGroupName);
@@ -1210,19 +1066,6 @@ void RenderHeatmapLayer::updatePolygonPasses(gfx::Context& context,
     }
 
     ensureTextureQuad();
-
-    if (!groundScaleTarget) {
-        return;
-    }
-    const HeatmapBlurPropsUBO baseProps = {
-        .step = {0.0f, 0.0f},
-        .sigma = 0.0f,
-        .pad1 = 0.0f,
-        .axis = {0.0f, 0.0f},
-        .ratio = {0.0f, 0.0f},
-        .image_share = {1.0f, 1.0f},
-        .screen_share = {1.0f, 1.0f},
-    };
 
     // One quad over a pass's target, drawn from `source`.
     const auto addQuad = [&](const RenderTargetPtr& source, LayerGroup& group, const gfx::ColorMode& colorMode) {
@@ -1245,7 +1088,6 @@ void RenderHeatmapLayer::updatePolygonPasses(gfx::Context& context,
         builder->setRawVertices({}, sharedTextureVertices->elements(), gfx::AttributeDataType::Short2);
         builder->setSegments(gfx::Triangles(), quadIndices, segments.data(), segments.size());
         builder->setTexture(source->getTexture(), idHeatmapImageTexture);
-        builder->setTexture(groundScaleTarget->getTexture(), idHeatmapScaleTexture);
         builder->flush(context);
 
         for (auto& drawable : builder->clearDrawables()) {
@@ -1255,20 +1097,18 @@ void RenderHeatmapLayer::updatePolygonPasses(gfx::Context& context,
     };
     // The quads stay from frame to frame, and only their uniforms change, until the targets change.
     const bool rebuild = polygonPassesStale;
-    const auto pass = [&](const RenderTargetPtr& source,
-                          const RenderTargetPtr& target,
-                          const HeatmapBlurPropsUBO& props,
-                          const gfx::ColorMode& colorMode) {
-        auto& group = static_cast<LayerGroup&>(*target->getLayerGroup(0));
-        group.mutableUniformBuffers().createOrUpdate(idHeatmapBlurPropsUBO, &props, context);
+    const auto pass = [&](const RenderTargetPtr& source, LayerGroupBase& group, const gfx::ColorMode& colorMode) {
         if (rebuild || group.getDrawableCount() == 0) {
-            stats.drawablesRemoved += group.getDrawableCount();
-            group.clearDrawables();
-            addQuad(source, group, colorMode);
+            auto& quads = static_cast<LayerGroup&>(group);
+            stats.drawablesRemoved += quads.getDrawableCount();
+            quads.clearDrawables();
+            addQuad(source, quads, colorMode);
         }
     };
+    HeatmapBlurPropsUBO wholeProps{};
+    wholeProps.image_share = {1.0f, 1.0f};
+    wholeProps.screen_share = {1.0f, 1.0f};
 
-    const float pixelRatio = paintParameters.pixelRatio;
     const std::array<float, 2> radiusRange = {ladder.blurs.front().radius, ladder.blurs.back().radius};
     const bool ladderChanged = rebuild || ladder != polygonPassesLadder;
     for (std::size_t i = 0; i < polygonBlurTargets.size(); ++i) {
@@ -1290,45 +1130,42 @@ void RenderHeatmapLayer::updatePolygonPasses(gfx::Context& context,
         const auto& size = blur.coverage->getTexture()->getSize();
         if (blur.area) {
             const auto& areaSize = blur.area->getTexture()->getSize();
-            auto props = baseProps;
+            auto props = wholeProps;
             props.ratio = {static_cast<float>(areaSize.width) / static_cast<float>(size.width),
                            static_cast<float>(areaSize.height) / static_cast<float>(size.height)};
-            pass(blur.area, blur.coverage, props, gfx::ColorMode::unblended());
+            auto& group = *blur.coverage->getLayerGroup(0);
+            group.mutableUniformBuffers().createOrUpdate(idHeatmapBlurPropsUBO, &props, context);
+            pass(blur.area, group, gfx::ColorMode::unblended());
         }
 
         // The coverage is blurred across into the blur texture, then down into the blurred one,
         // with a spread of a third of the radius in pixels of ground. Both cover the screen and the
-        // margin around it. The ground scale texture holds how many of its own texels a pixel of
-        // ground spans, and each of its texels spans GroundScaleTextureScale physical pixels.
-        auto props = baseProps;
+        // margin around it. The tweakers add where the ground lies.
+        auto props = wholeProps;
         props.screen_share = {1.0f / blur.screenShare[0], 1.0f / blur.screenShare[1]};
-        props.sigma = polygonBlurSigma(ladder.blurs[i].radius, pixelRatio) / static_cast<float>(blur.scale) *
-                      static_cast<float>(GroundScaleTextureScale) / pixelRatio;
+        props.sigma = polygonBlurSigma(ladder.blurs[i].radius, pixelRatio) / static_cast<float>(blur.scale);
         props.step = {1.0f / static_cast<float>(size.width), 0.0f};
         props.axis = {1.0f, 0.0f};
-        pass(blur.coverage, blur.blur, props, gfx::ColorMode::unblended());
+        blur.acrossTweaker->setProps(props);
+        pass(blur.coverage, *blur.blur->getLayerGroup(0), gfx::ColorMode::unblended());
         props.step = {0.0f, 1.0f / static_cast<float>(size.height)};
         props.axis = {0.0f, 1.0f};
-        pass(blur.blur, blur.blurred, props, gfx::ColorMode::unblended());
+        blur.downTweaker->setProps(props);
+        pass(blur.blur, *blur.blurred->getLayerGroup(0), gfx::ColorMode::unblended());
     }
 
     // Each blur's result is added into the density texture with one filtered sample per texel, from
     // the middle of its textures, where the screen is.
     for (std::size_t i = 0; i < polygonBlurTargets.size(); ++i) {
         const auto& blur = polygonBlurTargets[i];
-        auto* group = static_cast<LayerGroup*>(
-            renderTarget->getLayerGroup(PolygonCompositeLayerIndex + static_cast<int32_t>(i)).get());
+        const auto& group = renderTarget->getLayerGroup(PolygonCompositeLayerIndex + static_cast<int32_t>(i));
         if (!group) {
             continue;
         }
-        auto props = baseProps;
+        auto props = wholeProps;
         props.image_share = blur.screenShare;
         group->mutableUniformBuffers().createOrUpdate(idHeatmapBlurPropsUBO, &props, context);
-        if (rebuild || group->getDrawableCount() == 0) {
-            stats.drawablesRemoved += group->getDrawableCount();
-            group->clearDrawables();
-            addQuad(blur.blurred, *group, gfx::ColorMode::additive());
-        }
+        pass(blur.blurred, *group, gfx::ColorMode::additive());
     }
     polygonPassesStale = false;
     polygonPassesLadder = ladder;

@@ -43,6 +43,7 @@ public:
         framebuffer.reset();
         renderPass.reset();
         depthAllocation.reset();
+        multisampledTexture.reset();
         colorTexture.reset();
 
         backend.getContext().renderingStats().numFrameBuffers--;
@@ -50,7 +51,7 @@ public:
 
     void bind() override {
         auto& texture = static_cast<Texture2D&>(*colorTexture);
-        const bool dirty = texture.isDirty();
+        bool dirty = texture.isDirty();
 
         colorTexture->create();
 
@@ -62,7 +63,18 @@ public:
             releaseDepthImage();
         }
 
-        createDepthImage();
+        if (multisampledTexture) {
+            // Follow the color texture to a new size.
+            auto& multisampled = static_cast<Texture2D&>(*multisampledTexture);
+            if (multisampled.getSize() != texture.getSize()) {
+                multisampled.setSize(texture.getSize());
+            }
+            dirty = dirty || multisampled.isDirty();
+            multisampledTexture->create();
+        } else {
+            // With several samples to each pixel there is no depth or stencil, which would need as many.
+            createDepthImage();
+        }
         createRenderPass();
 
         if (dirty) {
@@ -77,6 +89,27 @@ public:
     // (createDepthImage() logs an error and hasStencilAttachment() falls back to depth-only so
     // the target still renders, just without tile-clipping).
     bool hasStencilAttachment() const override { return stencilSupported; }
+
+    /// Draw with as many samples to each pixel as the device can, up to `maxSamples`, into a texture that the
+    /// render pass resolves into the color texture.
+    void setSamples(const uint32_t maxSamples) {
+        assert(!renderPass);
+        const auto supported = backend.getDeviceProperties().limits.framebufferColorSampleCounts;
+        for (uint32_t n = 2; n <= maxSamples; n *= 2) {
+            if (supported & static_cast<vk::SampleCountFlagBits>(n)) {
+                samples = static_cast<vk::SampleCountFlagBits>(n);
+            }
+        }
+        if (samples == vk::SampleCountFlagBits::e1) {
+            return;
+        }
+        multisampledTexture = backend.getContext().createTexture2D();
+        auto& multisampled = static_cast<Texture2D&>(*multisampledTexture);
+        multisampled.setSize(colorTexture->getSize());
+        multisampled.setFormat(gfx::TexturePixelType::RGBA, type);
+        multisampled.setUsage(Texture2DUsage::MultisampledAttachment);
+        multisampled.setSamples(samples);
+    }
 
     PremultipliedImage readStillImage() {
         if (!colorTexture) {
@@ -170,7 +203,7 @@ public:
         assert(colorTexture);
         auto& texture = static_cast<Texture2D&>(*colorTexture);
 
-        const std::array<vk::AttachmentDescription, 2> attachments = {
+        std::array<vk::AttachmentDescription, 2> attachments = {
             vk::AttachmentDescription(vk::AttachmentDescriptionFlags())
                 .setFormat(texture.getVulkanFormat())
                 .setSamples(vk::SampleCountFlagBits::e1)
@@ -194,10 +227,24 @@ public:
         const vk::AttachmentReference colorAttachmentRef(0, vk::ImageLayout::eColorAttachmentOptimal);
         const vk::AttachmentReference depthAttachmentRef(1, vk::ImageLayout::eDepthStencilAttachmentOptimal);
 
-        const auto subpass = vk::SubpassDescription(vk::SubpassDescriptionFlags())
-                                 .setPipelineBindPoint(vk::PipelineBindPoint::eGraphics)
-                                 .setColorAttachments(colorAttachmentRef)
-                                 .setPDepthStencilAttachment(&depthAttachmentRef);
+        auto subpass = vk::SubpassDescription(vk::SubpassDescriptionFlags())
+                           .setPipelineBindPoint(vk::PipelineBindPoint::eGraphics)
+                           .setColorAttachments(colorAttachmentRef);
+
+        // With several samples to each pixel, attachment 0 is drawn into, and its mean resolved into attachment 1,
+        // the color texture, at the end of the pass.
+        const vk::AttachmentReference resolveAttachmentRef(1, vk::ImageLayout::eColorAttachmentOptimal);
+        if (multisampledTexture) {
+            attachments[1] = attachments[0];
+            attachments[1].setLoadOp(vk::AttachmentLoadOp::eDontCare);
+            attachments[0]
+                .setSamples(samples)
+                .setStoreOp(vk::AttachmentStoreOp::eDontCare)
+                .setFinalLayout(vk::ImageLayout::eColorAttachmentOptimal);
+            subpass.setPResolveAttachments(&resolveAttachmentRef);
+        } else {
+            subpass.setPDepthStencilAttachment(&depthAttachmentRef);
+        }
 
         const std::array<vk::SubpassDependency, 3> dependencies = {
             vk::SubpassDependency()
@@ -250,8 +297,11 @@ public:
         extent.width = textureSize.width;
         extent.height = textureSize.height;
 
-        const std::array<vk::ImageView, 2> framebufferAttachments = {texture.getVulkanImageView().get(),
-                                                                     depthAllocation->imageView.get()};
+        const auto colorView = texture.getVulkanImageView().get();
+        const std::array<vk::ImageView, 2> framebufferAttachments =
+            multisampledTexture
+                ? std::array{static_cast<Texture2D&>(*multisampledTexture).getVulkanImageView().get(), colorView}
+                : std::array{colorView, depthAllocation->imageView.get()};
 
         const auto framebufferCreateInfo = vk::FramebufferCreateInfo()
                                                .setRenderPass(renderPass.get())
@@ -270,6 +320,7 @@ private:
     bool stencilSupported = false;
 
     gfx::Texture2DPtr colorTexture;
+    gfx::Texture2DPtr multisampledTexture;
     UniqueImageAllocation depthAllocation;
     vk::Format depthFormat{vk::Format::eD32Sfloat};
     vk::UniqueFramebuffer framebuffer;
@@ -282,6 +333,10 @@ OffscreenTexture::OffscreenTexture(Context& context,
                                    bool stencil)
     : gfx::OffscreenTexture(size_,
                             std::make_unique<OffscreenTextureResource>(context.getBackend(), size_, type, stencil)) {}
+
+void OffscreenTexture::setSamples(const uint32_t samples) {
+    getResource<OffscreenTextureResource>().setSamples(samples);
+}
 
 bool OffscreenTexture::isRenderable() {
     return true;

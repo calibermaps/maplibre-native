@@ -13,7 +13,10 @@
 
 namespace {
 constexpr uint32_t bytesPerRowAlignment = 256u;
-}
+
+/// WebGPU draws with either 1 or 4 samples to each pixel.
+constexpr uint32_t multisampledSampleCount = 4u;
+} // namespace
 
 namespace mln {
 namespace webgpu {
@@ -55,7 +58,11 @@ public:
         context.renderingStats().numFrameBuffers++;
     }
 
-    ~OffscreenTextureResource() noexcept override { context.renderingStats().numFrameBuffers--; }
+    ~OffscreenTextureResource() noexcept override {
+        multisampledColor.release();
+        multisampledDepth.release();
+        context.renderingStats().numFrameBuffers--;
+    }
 
     void bind() override {
         // Create textures if not already created
@@ -63,6 +70,10 @@ public:
 
         if (depthTexture) {
             depthTexture->create();
+        }
+
+        if (multisampled) {
+            updateMultisampledTextures();
         }
     }
 
@@ -98,8 +109,23 @@ public:
 
         auto& texture = static_cast<Texture2D&>(*colorTexture);
         texture.create();
+        if (multisampled) {
+            updateMultisampledTextures();
+            if (multisampledColor.view) {
+                return multisampledColor.view;
+            }
+        }
         return texture.getAttachmentView();
     }
+
+    WGPUTextureView getResolveTextureView() override {
+        if (!multisampledColor.view) {
+            return nullptr;
+        }
+        return static_cast<Texture2D&>(*colorTexture).getAttachmentView();
+    }
+
+    uint32_t getSampleCount() const override { return multisampledColor.view ? multisampledSampleCount : 1; }
 
     std::optional<wgpu::TextureFormat> getColorTextureFormat() const override {
         if (!colorTexture) {
@@ -113,6 +139,9 @@ public:
         if (depthTexture) {
             auto& texture = static_cast<Texture2D&>(*depthTexture);
             texture.create();
+            if (multisampledColor.view && multisampledDepth.view) {
+                return multisampledDepth.view;
+            }
             return texture.getTextureView();
         }
         return nullptr;
@@ -317,9 +346,67 @@ public:
         return taken;
     }
 
+    void setSamples(const uint32_t samples) { multisampled = samples >= multisampledSampleCount; }
+
     void setSizeListener(std::function<void(const Size&)> listener) { sizeListener = std::move(listener); }
 
 private:
+    /// A texture drawn into with several samples to each pixel, and its view
+    struct MultisampledTexture {
+        WGPUTexture texture = nullptr;
+        WGPUTextureView view = nullptr;
+        Size size;
+
+        void release() {
+            if (view) {
+                wgpuTextureViewRelease(view);
+                view = nullptr;
+            }
+            if (texture) {
+                wgpuTextureRelease(texture);
+                texture = nullptr;
+            }
+        }
+
+        void update(WGPUDevice device, const Size& size_, const WGPUTextureFormat format) {
+            if (texture && size == size_) {
+                return;
+            }
+            release();
+            size = size_;
+
+            WGPUTextureDescriptor textureDesc = {};
+            WGPUStringView textureLabel = {"Multisampled Texture", strlen("Multisampled Texture")};
+            textureDesc.label = textureLabel;
+            textureDesc.size = {static_cast<uint32_t>(size.width), static_cast<uint32_t>(size.height), 1};
+            textureDesc.mipLevelCount = 1;
+            textureDesc.sampleCount = multisampledSampleCount;
+            textureDesc.dimension = WGPUTextureDimension_2D;
+            textureDesc.format = format;
+            textureDesc.usage = WGPUTextureUsage_RenderAttachment;
+            texture = wgpuDeviceCreateTexture(device, &textureDesc);
+            if (texture) {
+                view = wgpuTextureCreateView(texture, nullptr);
+            }
+        }
+    };
+
+    /// Makes the multisampled color texture, and depth/stencil texture if there is one, the size of the color
+    /// texture, the first time and whenever it has a new size.
+    void updateMultisampledTextures() {
+        const auto& backend = static_cast<const RendererBackend&>(context.getBackend());
+        auto device = static_cast<WGPUDevice>(backend.getDevice());
+        if (!device) {
+            return;
+        }
+        const auto& color = static_cast<Texture2D&>(*colorTexture);
+        multisampledColor.update(device, color.getSize(), color.getNativeFormat());
+        if (depthTexture) {
+            const auto& depth = static_cast<Texture2D&>(*depthTexture);
+            multisampledDepth.update(device, color.getSize(), depth.getNativeFormat());
+        }
+    }
+
     gfx::Texture2DPtr createColorTexture() {
         auto texture = context.createTexture2D();
         texture->setSize(size);
@@ -393,6 +480,9 @@ private:
     uint8_t maxAnisotropy = 1;
     gfx::Texture2DPtr colorTexture;
     gfx::Texture2DPtr depthTexture;
+    bool multisampled = false;
+    MultisampledTexture multisampledColor;
+    MultisampledTexture multisampledDepth;
     std::function<void(const Size&)> sizeListener;
 };
 
@@ -401,6 +491,10 @@ OffscreenTexture::OffscreenTexture(
     : gfx::OffscreenTexture(size_, std::make_unique<OffscreenTextureResource>(context, size_, type, depth, stencil)) {
     auto& offscreenResource = getResource<OffscreenTextureResource>();
     offscreenResource.setSizeListener([this](const Size& newSize) { setRenderableSize(newSize); });
+}
+
+void OffscreenTexture::setSamples(const uint32_t samples) {
+    getResource<OffscreenTextureResource>().setSamples(samples);
 }
 
 bool OffscreenTexture::isRenderable() {

@@ -16,6 +16,8 @@ public:
                      bool depth = true,
                      bool stencil = false);
 
+    void setSamples(uint32_t samples) override;
+
     bool isRenderable() override;
 
     PremultipliedImage readStillImage() override;

@@ -42,6 +42,8 @@ enum class Texture2DUsage {
     Attachment,
     Read,
     Blit,
+    /// Drawn into with several samples to each pixel, and resolved into an `Attachment` in the same pass
+    MultisampledAttachment,
 };
 
 class Texture2D : public gfx::Texture2D {
@@ -54,6 +56,8 @@ public:
     gfx::Texture2D& setSize(Size size_) noexcept override;
     gfx::Texture2D& setImage(std::shared_ptr<PremultipliedImage>) noexcept override;
     gfx::Texture2D& setUsage(Texture2DUsage) noexcept;
+    /// The samples to each pixel of a `MultisampledAttachment`
+    gfx::Texture2D& setSamples(vk::SampleCountFlagBits) noexcept;
 
     gfx::TexturePixelType getFormat() const noexcept override { return pixelFormat; }
     Size getSize() const noexcept override { return size; }
@@ -138,6 +142,7 @@ private:
     vk::Sampler sampler{};
 
     Texture2DUsage textureUsage{Texture2DUsage::ShaderInput};
+    vk::SampleCountFlagBits samples{vk::SampleCountFlagBits::e1};
 
     friend class DynamicTexture;
 };
