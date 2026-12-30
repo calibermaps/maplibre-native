@@ -851,6 +851,12 @@ void RenderTerrain::update(RenderOrchestrator& orchestrator,
                                               .lastUsed = demUpdateCounter,
                                               .borderRevision = demData->getBorderRevision(),
                                               .data = demData};
+#if MLN_RENDER_BACKEND_OPENGL
+                    // The ground placeholder that stood in for the tile leaves it its layer
+                    if (demArrayLayer.contains(loaded.id)) {
+                        packDEMArrayLayer(context, loaded.id, *demData->getImagePtr());
+                    }
+#endif
                 }
             }
         }
@@ -1057,7 +1063,7 @@ void RenderTerrain::update(RenderOrchestrator& orchestrator,
                 // binds it: packing every loaded DEM tile let the retained ancestors fill the 64
                 // layers, and mesh tiles left without one drop out of the depth pass (no occlusion
                 // over them). A texture is bound the frame it is made, while its DEM is loaded.
-                if (!demArrayLayer.contains(*demTileUsed) || groundPlaceholders.contains(*demTileUsed)) {
+                if (!demArrayLayer.contains(*demTileUsed)) {
                     if (const auto data = frameDEMData.find(*demTileUsed); data != frameDEMData.end()) {
                         packDEMArrayLayer(context, *demTileUsed, *data->second->getImagePtr());
                     }
@@ -1799,8 +1805,8 @@ void RenderTerrain::updateGroundPlaceholders([[maybe_unused]] gfx::Context& cont
             return false;
         }
 #if MLN_RENDER_BACKEND_OPENGL
-        // The tile's own DEM, once drawn, has taken over the layer
-        if (drawn == tilesWithDrawables.end() || drawn->second.tier == 1) {
+        // With a DEM texture of its own the tile keeps the layer, which goes with that texture
+        if (!demTextures.contains(id)) {
             freeDEMArrayLayer(id);
         }
 #endif
@@ -1919,7 +1925,7 @@ void RenderTerrain::updateGroundPlaceholders([[maybe_unused]] gfx::Context& cont
         const bool changed = !std::equal(
             placeholder.image.begin(), placeholder.image.end(), image->data.get(), image->data.get() + image->bytes());
 #if MLN_RENDER_BACKEND_OPENGL
-        if (demDim > 0 && (changed || !demArrayLayer.contains(tile.id))) {
+        if (demDim >= placeholderGrid && (changed || !demArrayLayer.contains(tile.id))) {
             // The instanced depth pass reads the same texels, from the corner of a layer as large as the others,
             // whose size the first DEM tile tells
             const auto size = static_cast<uint32_t>(demDim + 4);
@@ -2411,7 +2417,22 @@ void RenderTerrain::packDEMArrayLayer(gfx::Context& context,
         layer = demArrayNextLayer++;
         demArrayLayer[id] = layer;
     } else {
-        return; // array full - tile keeps its per-tile texture, just not instanced
+        // Full: take the layer of a DEM tile that is kept, but that no mesh tile is drawn on
+        const auto idle = std::find_if(demArrayLayer.begin(), demArrayLayer.end(), [&](const auto& held) {
+            const UnwrappedTileID& dem = held.first;
+            return !groundPlaceholders.contains(dem) &&
+                   std::none_of(tilesWithDrawables.begin(), tilesWithDrawables.end(), [&](const auto& drawn) {
+                       const UnwrappedTileID tile = drawn.first.toUnwrapped();
+                       return drawn.second.tier > 0 && drawn.second.demZoom == dem.canonical.z &&
+                              (tile == dem || tile.isChildOf(dem));
+                   });
+        });
+        if (idle == demArrayLayer.end()) {
+            return; // tile keeps its per-tile texture, just not instanced
+        }
+        layer = idle->second;
+        demArrayLayer.erase(idle);
+        demArrayLayer[id] = layer;
     }
     demTextureArray->uploadLayer(layer, image.data.get());
 }
