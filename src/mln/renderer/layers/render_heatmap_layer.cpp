@@ -16,6 +16,7 @@
 #include <mln/renderer/layers/heatmap_texture_layer_tweaker.hpp>
 #include <mln/renderer/layer_group.hpp>
 #include <mln/renderer/render_target.hpp>
+#include <mln/renderer/render_terrain.hpp>
 #include <mln/shaders/heatmap_layer_ubo.hpp>
 #include <mln/shaders/heatmap_texture_layer_ubo.hpp>
 #include <mln/renderer/update_parameters.hpp>
@@ -509,7 +510,8 @@ void RenderHeatmapLayer::update(gfx::ShaderRegistry& shaders,
                                  static_cast<uint32_t>(std::lround(viewportSize.height * pixelRatio))};
     // Over terrain the density texture holds a flat view of the ground, which spreads on the screen where a slope
     // faces the camera, so on a screen of few pixels it has as many as the screen.
-    const int densityScale = paintParameters.terrain && pixelRatio < 2.0f ? 1 : GeometryDensityScale;
+    const bool onTerrain = paintParameters.terrain && paintParameters.terrain->isEnabled();
+    const int densityScale = onTerrain && pixelRatio < 2.0f ? 1 : GeometryDensityScale;
     const auto size = impl_cast(baseImpl).geometryMode() == HeatmapGeometryModeType::Point
                           ? Size{viewportSize.width / 2, viewportSize.height / 2}
                           : scaledSize(screenSize, densityScale);
