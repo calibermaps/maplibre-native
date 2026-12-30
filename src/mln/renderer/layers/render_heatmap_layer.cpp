@@ -211,8 +211,9 @@ void RenderHeatmapLayer::removePolygonCompositeGroups(const std::size_t first) {
 
 std::vector<RenderTargetPtr> RenderHeatmapLayer::orderedRenderTargets() const {
     std::vector<RenderTargetPtr> targets;
-    for (const auto& blur : polygonBlurTargets) {
-        for (const auto* target : blur.targets()) {
+    // The blur with the largest textures is drawn first: on OpenGL they share its samples.
+    for (auto blur = polygonBlurTargets.rbegin(); blur != polygonBlurTargets.rend(); ++blur) {
+        for (const auto* target : blur->targets()) {
             if (*target) {
                 targets.push_back(*target);
             }
