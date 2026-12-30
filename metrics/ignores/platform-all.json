@@ -122,5 +122,8 @@
     "render-tests/feature-state/promote-id-fill-extrusion": "https://github.com/mapbox/mapbox-gl-js/pull/9202",
     "render-tests/line-pattern/with-dasharray":"https://github.com/mapbox/mapbox-gl-js/pull/9189",
     "render-tests/symbol-sort-key/placement-tile-boundary-right-then-left": "https://github.com/mapbox/mapbox-gl-js/pull/9054",
-    "render-tests/tile-mode/streets-v11": "ignored due to flaky metrics results"
+    "render-tests/tile-mode/streets-v11": "ignored due to flaky metrics results",
+    "render-tests/heatmap-geometry-mode/line/unclosed-ring": "the GeoJSON parser rejects a ring of fewer than 4 points",
+    "render-tests/heatmap-geometry-mode/line/world-edges": "the lowest zoom is 0, not -1; see line/world-edges-zoom-0",
+    "render-tests/heatmap-geometry-mode/polygon/unclosed-ring": "the GeoJSON parser rejects a ring of fewer than 4 points"
 }
