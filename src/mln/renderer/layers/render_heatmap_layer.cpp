@@ -602,7 +602,10 @@ void RenderHeatmapLayer::update(gfx::ShaderRegistry& shaders,
         const auto screenLength = static_cast<float>(std::max(viewportSize.width, viewportSize.height));
         ladder = heatmapPolygonBlurs(evaluated.get<HeatmapRadius>(), polygonBuckets, getID(), screenLength);
     }
-    const float largestScale = largestGroundScale(state);
+    float largestScale = largestGroundScale(state);
+    if (const auto flatView = heatmapFlatView(*evaluatedProperties, paintParameters)) {
+        largestScale = std::clamp(static_cast<float>(flatView->largestScale), largestScale, MaxGroundScale);
+    }
     std::vector<HeatmapPolygonTextureSizes> blurSizes;
     for (const auto& blur : ladder.blurs) {
         const float sigma = polygonBlurSigma(blur.radius, pixelRatio);

@@ -68,7 +68,7 @@ void main() {
     // and the symbols it occludes share one clip space
     applySurfaceTransform();
     // The depth of the distance alone, which rounds less than z does (RenderTerrain::depthOfDistance)
-    frag_depth_zw = vec2(props.depth_scale * gl_Position.w - props.depth_offset, gl_Position.w);
+    frag_depth_zw = vec2(props.depth_scale > 0.0 ? props.depth_scale * gl_Position.w - props.depth_offset : gl_Position.z, gl_Position.w);
 }
 )";
 

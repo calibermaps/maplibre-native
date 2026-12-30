@@ -68,7 +68,9 @@ fn main(in: VertexInput) -> VertexOutput {
     let ele_delta = select(0.0, props.elevation_offset, in.position.z == 1 && !bare);
     out.position = drawable.matrix * vec4<f32>(pos.x, pos.y, elevation - ele_delta, 1.0);
     // The depth of the distance alone, which rounds less than z does (RenderTerrain::depthOfDistance)
-    out.depth_zw = vec2<f32>(props.depth_scale * out.position.w - props.depth_offset, out.position.w);
+    out.depth_zw = vec2<f32>(
+        select(out.position.z, props.depth_scale * out.position.w - props.depth_offset, props.depth_scale > 0.0),
+        out.position.w);
     return out;
 }
 )";

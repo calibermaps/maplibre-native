@@ -90,14 +90,25 @@ std::optional<HeatmapFlatView> heatmapFlatView(const TransformState& state,
     // Where the ground that the screen can show lies, as distances to the right of the eye and ahead of it: along
     // the ray of each corner, from where it can first meet ground to where it leaves the lowest.
     const double height = (eye[2] - lowest) * pixelsPerMeter;
+    // And where the edges of the farthest that the screen shows meet the lowest ground.
     std::vector<std::array<double, 2>> ground;
-    for (const auto& [x, y] :
-         {std::pair{-1.0, -1.0}, std::pair{1.0, -1.0}, std::pair{-1.0, 1.0}, std::pair{1.0, 1.0}}) {
-        const vec3 distant = worldPoint(clipToWorld, {x, y, 1, 1});
+    const auto addOffset = [&](const double dx, const double dy) {
+        ground.push_back({dy * aheadX - dx * aheadY, dx * aheadX + dy * aheadY});
+    };
+    const std::array<vec3, 4> farCorners = {worldPoint(clipToWorld, {-1, -1, 1, 1}),
+                                            worldPoint(clipToWorld, {1, -1, 1, 1}),
+                                            worldPoint(clipToWorld, {1, 1, 1, 1}),
+                                            worldPoint(clipToWorld, {-1, 1, 1, 1})};
+    for (std::size_t i = 0; i < farCorners.size(); ++i) {
+        const vec3& distant = farCorners[i];
+        const vec3& next = farCorners[(i + 1) % farCorners.size()];
+        if ((distant[2] < lowest) != (next[2] < lowest)) {
+            const double share = (lowest - distant[2]) / (next[2] - distant[2]);
+            addOffset(distant[0] + (next[0] - distant[0]) * share - eye[0],
+                      distant[1] + (next[1] - distant[1]) * share - eye[1]);
+        }
         const auto add = [&](const double share) {
-            const double dx = (distant[0] - eye[0]) * share;
-            const double dy = (distant[1] - eye[1]) * share;
-            ground.push_back({dy * aheadX - dx * aheadY, dx * aheadX + dy * aheadY});
+            addOffset((distant[0] - eye[0]) * share, (distant[1] - eye[1]) * share);
         };
         const double drop = eye[2] - distant[2];
         add(drop > eye[2] - lowest ? (eye[2] - lowest) / drop : 1.0);
@@ -178,6 +189,13 @@ std::optional<HeatmapFlatView> heatmapFlatView(const TransformState& state,
         view.worldToFlat[column * 4 + 3] = at(w);
     }
     matrix::multiply(view.screenToFlat, view.worldToFlat, clipToWorld);
+    const auto& size = state.getSize();
+    for (const auto& [across, ahead] : ground) {
+        const double depth = height * cos + ahead * sin;
+        view.largestScale = std::max({view.largestScale,
+                                      std::hypot(1.0, across * sin / depth) / (depth * best.halfWidth) * size.width / 2,
+                                      height / (depth * depth * best.halfHeight) * size.height / 2});
+    }
     return view;
 }
 

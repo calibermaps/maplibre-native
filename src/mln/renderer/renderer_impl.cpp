@@ -567,7 +567,8 @@ void Renderer::Impl::render(const RenderTree& renderTree, const std::shared_ptr<
                     return;
                 }
                 renderTarget.visitLayerGroups([&](LayerGroupBase& layerGroup) {
-                    if (layerGroup.getType() == LayerGroupBase::Type::TileLayerGroup) {
+                    if (layerGroup.getType() == LayerGroupBase::Type::TileLayerGroup &&
+                        layerGroup.shouldRenderToTerrain()) {
                         static_cast<TileLayerGroup&>(layerGroup).visitDrawables([&](gfx::Drawable& drawable) {
                             if (drawable.getTileID()) {
                                 tiles.push_back(drawable.getTileID()->toUnwrapped());

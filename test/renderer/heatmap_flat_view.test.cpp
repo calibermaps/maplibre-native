@@ -7,6 +7,7 @@
 #include <mln/util/mat4.hpp>
 #include <mln/util/projection.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 
@@ -18,6 +19,7 @@ struct Camera {
     double zoom;
     double pitch;
     double bearing;
+    EdgeInsets padding = {};
 };
 
 TransformState stateOf(const Camera& camera) {
@@ -28,7 +30,8 @@ TransformState stateOf(const Camera& camera) {
                          .withCenter(LatLng{47.3, 11.5})
                          .withZoom(camera.zoom)
                          .withPitch(camera.pitch)
-                         .withBearing(camera.bearing));
+                         .withBearing(camera.bearing)
+                         .withPadding(camera.padding));
     return transform.getState();
 }
 
@@ -77,6 +80,56 @@ TEST(HeatmapFlatView, HoldsTheGroundSeenAtItsPlace) {
             }
         }
         EXPECT_GT(seen, 100);
+    }
+}
+
+// The ground at the edges of the screen, as far as the far plane, is in the flat view too, and nowhere does a pixel of
+// ground span more of it than it tells.
+TEST(HeatmapFlatView, HoldsTheGroundAtTheEdgesOfTheScreen) {
+    constexpr double low = 0;
+    constexpr double high = 1500;
+    for (const Camera camera :
+         {Camera{13, 45, 0}, {13, 60, 90}, {13, 80, 30}, {13, 65, 0, {500, 0, 0, 0}}, {12, 75, 200, {500, 0, 0, 0}}}) {
+        const TransformState state = stateOf(camera);
+        mat4 worldToClip;
+        mat4 clipToWorld;
+        state.getProjMatrix(worldToClip);
+        ASSERT_FALSE(matrix::invert(clipToWorld, worldToClip));
+        const auto view = heatmapFlatView(state, worldToClip, {low, high});
+        ASSERT_TRUE(view);
+        const auto world = [&](const vec4& clip) {
+            const vec4 p = matrix::transformMat4(clip, clipToWorld);
+            return vec3{p[0] / p[3], p[1] / p[3], p[2] / p[3]};
+        };
+        const vec3 eye = world({0, 0, 1, 0});
+        double largest = 0;
+        for (int i = -100; i <= 100; ++i) {
+            const double t = i / 100.0;
+            for (const vec4 edge : {vec4{t, -1, 1, 1}, vec4{t, 1, 1, 1}, vec4{-1, t, 1, 1}, vec4{1, t, 1, 1}}) {
+                const vec3 farthest = world(edge);
+                for (const double height : {low, high}) {
+                    const double share = (eye[2] - height) / (eye[2] - farthest[2]);
+                    if (share <= 0 || share > 1) {
+                        continue; // above the eye, in the sky or past the far plane
+                    }
+                    const vec4 point = {
+                        eye[0] + (farthest[0] - eye[0]) * share, eye[1] + (farthest[1] - eye[1]) * share, height, 1};
+                    const auto flat = place(view->worldToFlat, point);
+                    EXPECT_GT(flat[2], 0);
+                    EXPECT_LE(std::abs(flat[0]), 1.0001);
+                    EXPECT_LE(std::abs(flat[1]), 1.0001);
+                    // Steps of a pixel of ground east and south, in pixels of the flat view
+                    const auto east = place(view->worldToFlat, {point[0] + 1, point[1], height, 1});
+                    const auto south = place(view->worldToFlat, {point[0], point[1] + 1, height, 1});
+                    const auto& size = state.getSize();
+                    largest = std::max({largest,
+                                        std::hypot(east[0] - flat[0], south[0] - flat[0]) * size.width / 2,
+                                        std::hypot(east[1] - flat[1], south[1] - flat[1]) * size.height / 2});
+                }
+            }
+        }
+        EXPECT_LE(largest, view->largestScale * 1.02);
+        EXPECT_GE(largest, view->largestScale * 0.5);
     }
 }
 

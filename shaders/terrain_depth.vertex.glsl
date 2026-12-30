@@ -60,5 +60,7 @@ void main() {
     // Carry the window depth's numerator and w, not gl_FragCoord.z, so the packed value is independent of
     // glDepthRange. It is the depth of the distance alone, which rounds less than gl_Position.z does
     // (RenderTerrain::depthOfDistance).
-    v_depth_zw = vec2(u_depth_scale * gl_Position.w - u_depth_offset, gl_Position.w);
+    v_depth_zw = vec2(u_depth_scale > 0.0 ? u_depth_scale * gl_Position.w - u_depth_offset
+                                          : 0.5 * (gl_Position.z + gl_Position.w),
+                      gl_Position.w);
 }

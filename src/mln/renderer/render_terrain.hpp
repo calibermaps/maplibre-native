@@ -551,6 +551,7 @@ public:
 
     /// What the depth pass writes a fragment's depth from: window depth = [0] - [1] / w. High over the ground of a
     /// deep zoom z and w are both large, and the rounding of their quotient would move the ground by pixels.
+    /// {0, 0} where w does not tell the depth, which then comes from z.
     static std::array<float, 2> depthOfDistance(const mat4& projMatrix);
 
     /// The depth texture once the depth pass has drawn into a target of `size`, else null. A custom
@@ -754,7 +755,7 @@ private:
     std::map<UnwrappedTileID, uint32_t> demArrayLayer; // tile -> array layer index
     std::vector<uint32_t> demArrayFreeLayers;          // recycled layer slots
     uint32_t demArrayNextLayer = 0;                    // next never-used slot
-    void packDEMArrayLayer(gfx::Context&, const UnwrappedTileID&, const DEMData&);
+    void packDEMArrayLayer(gfx::Context&, const UnwrappedTileID&, const PremultipliedImage&);
     void freeDEMArrayLayer(const UnwrappedTileID&);
 
     // Instanced depth pass: one draw covers every mesh tile, sampling each tile's DEM from
@@ -795,7 +796,7 @@ private:
     /// edge point with none stands at the mean of the tile's others; a tile with none at all at the
     /// mean of the waiting tiles around it that have a height, so a stretch of waiting tiles stands
     /// at the height of the ground at its edge; otherwise at nearbyDEMHeight.
-    void updateGroundPlaceholders();
+    void updateGroundPlaceholders(gfx::Context&);
     /// The middle of the range of the loaded DEM inside a tile's ancestors up to three zoom levels
     /// above it, or 0. Not further: the z0 range spans every place the map has been, so a view
     /// reached by a jump from the Alps would stand at 2.6 km, over the camera.

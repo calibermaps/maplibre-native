@@ -24,6 +24,8 @@ struct HeatmapFlatView {
     mat4 worldToFlat;
     /// From the screen's clip space to that of the flat view, for the ground at a depth
     mat4 screenToFlat;
+    /// About the most screen pixels that a pixel of ground spans anywhere in the flat view
+    double largestScale = 0;
 };
 
 /// The flat view of this frame, or nullopt where the heatmap is drawn straight onto the screen: without

@@ -56,7 +56,7 @@ FragmentStage vertex vertexMain(thread const VertexStage vertx [[stage_in]],
     return {
         .position = position,
         // The depth of the distance alone, which rounds less than z does (RenderTerrain::depthOfDistance)
-        .depth_zw = float2(props.depth_scale * position.w - props.depth_offset, position.w),
+        .depth_zw = float2(props.depth_scale > 0.0 ? props.depth_scale * position.w - props.depth_offset : position.z, position.w),
     };
 }
 
