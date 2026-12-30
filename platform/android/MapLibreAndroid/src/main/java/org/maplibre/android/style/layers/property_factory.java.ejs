@@ -132,6 +132,8 @@ public class PropertyFactory {
     return new LayoutPropertyValue<>("<%-  property.name %>", value);
   }
 
+<% if (property['property-type'] !== 'constant' || property.name === 'fill-extrusion-rounded-corner-distance') { -%>
+<%# A property the style spec makes a constant takes no expression. The one that shipped with an expression setter keeps it. -%>
   /**
    * <%- propertyFactoryMethodDoc(property) %>
    *
@@ -142,5 +144,6 @@ public class PropertyFactory {
     return new LayoutPropertyValue<>("<%-  property.name %>", value);
   }
 
+<% } -%>
 <% } -%>
 }

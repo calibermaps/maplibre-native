@@ -16,6 +16,11 @@
 namespace mln {
 namespace style {
 
+struct HeatmapGeometryMode : LayoutProperty<HeatmapGeometryModeType> {
+    static constexpr const char *name() { return "heatmap-geometry-mode"; }
+    static HeatmapGeometryModeType defaultValue() { return HeatmapGeometryModeType::Point; }
+};
+
 struct HeatmapColor : ColorRampProperty {
 };
 
@@ -34,6 +39,10 @@ struct HeatmapRadius : DataDrivenPaintProperty<float, attributes::radius, unifor
 struct HeatmapWeight : DataDrivenPaintProperty<float, attributes::weight, uniforms::weight> {
     static float defaultValue() { return 1.f; }
 };
+
+class HeatmapLayoutProperties : public Properties<
+    HeatmapGeometryMode
+> {};
 
 class HeatmapPaintProperties : public Properties<
     HeatmapColor,

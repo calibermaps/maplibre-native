@@ -144,6 +144,18 @@ public class HeatmapLayer extends Layer {
   // Property getters
 
   /**
+   * Get the HeatmapGeometryMode property
+   *
+   * @return property wrapper value around String
+   */
+  @NonNull
+  @SuppressWarnings("unchecked")
+  public PropertyValue<String> getHeatmapGeometryMode() {
+    checkThread();
+    return (PropertyValue<String>) new PropertyValue("heatmap-geometry-mode", nativeGetHeatmapGeometryMode());
+  }
+
+  /**
    * Get the HeatmapRadius property
    *
    * @return property wrapper value around Float
@@ -282,6 +294,10 @@ public class HeatmapLayer extends Layer {
     checkThread();
     nativeSetHeatmapOpacityTransition(options.getDuration(), options.getDelay());
   }
+
+  @NonNull
+  @Keep
+  private native Object nativeGetHeatmapGeometryMode();
 
   @NonNull
   @Keep

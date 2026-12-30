@@ -1,0 +1,16 @@
+[
+  {
+    "type": "Feature",
+    "id": 1,
+    "geometry": {
+      "type": "Point",
+      "coordinates": [
+        20.0006103515625,
+        19.999160467370274
+      ]
+    },
+    "properties": {},
+    "source": "geojson",
+    "state": {}
+  }
+]

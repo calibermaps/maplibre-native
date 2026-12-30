@@ -1,4 +1,4 @@
-in vec2 v_pos;
+in highp vec2 v_pos;
 uniform sampler2D u_image;
 uniform sampler2D u_color_ramp;
 

@@ -34,6 +34,10 @@ public:
     /// Get the render target texture
     const gfx::Texture2DPtr& getTexture();
 
+    /// Draw the layer groups with up to `samples` samples to each pixel, as `gfx::OffscreenTexture::setSamples`
+    /// does. To be called before the first render.
+    void setSamples(uint32_t samples);
+
     /// @brief Add a layer group to the render target
     /// @param replace Flag to replace if exists
     /// @return whether added

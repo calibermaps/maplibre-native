@@ -97,6 +97,11 @@ template std::optional<PropertyValue<AlignmentType>> Converter<PropertyValue<Ali
     conversion::Convertible const&, conversion::Error&, bool, bool) const;
 template std::optional<PropertyValue<CirclePitchScaleType>> Converter<PropertyValue<CirclePitchScaleType>>::operator()(
     conversion::Convertible const&, conversion::Error&, bool, bool) const;
+template std::optional<PropertyValue<HeatmapGeometryModeType>>
+Converter<PropertyValue<HeatmapGeometryModeType>>::operator()(conversion::Convertible const&,
+                                                              conversion::Error&,
+                                                              bool,
+                                                              bool) const;
 template std::optional<PropertyValue<HillshadeIlluminationAnchorType>>
 Converter<PropertyValue<HillshadeIlluminationAnchorType>>::operator()(conversion::Convertible const&,
                                                                       conversion::Error&,

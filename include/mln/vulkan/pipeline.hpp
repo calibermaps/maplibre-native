@@ -46,6 +46,7 @@ public:
     vk::RenderPass renderPass{};
     vk::Viewport viewport{};
     vk::Rect2D scissorRect{};
+    vk::SampleCountFlagBits samples{vk::SampleCountFlagBits::e1};
 
     // dynamic values (not part of the pipeline/ignored in hash)
     struct {
