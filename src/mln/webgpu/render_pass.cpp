@@ -99,8 +99,9 @@ RenderPass::RenderPass(CommandEncoder& commandEncoder_, const char* name, const 
 
 #endif
     colorAttachment.depthSlice = WGPU_DEPTH_SLICE_UNDEFINED;
-    colorAttachment.resolveTarget = nullptr;
-    colorAttachment.storeOp = WGPUStoreOp_Store;
+    // A color attachment drawn with several samples to each pixel is resolved into the texture, and not kept.
+    colorAttachment.resolveTarget = renderableResource.getResolveTextureView();
+    colorAttachment.storeOp = colorAttachment.resolveTarget ? WGPUStoreOp_Discard : WGPUStoreOp_Store;
 
     if (descriptor.clearColor) {
         const auto& clearColor = descriptor.clearColor.value();

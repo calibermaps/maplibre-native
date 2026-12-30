@@ -72,6 +72,12 @@ enum class CirclePitchScaleType : bool {
     Viewport,
 };
 
+enum class HeatmapGeometryModeType : uint8_t {
+    Point,
+    Line,
+    Polygon
+};
+
 enum class SymbolPlacementType : uint8_t {
     Point,
     Line,

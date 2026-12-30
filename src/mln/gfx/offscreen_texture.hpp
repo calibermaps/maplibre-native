@@ -18,6 +18,10 @@ protected:
 public:
     ~OffscreenTexture() override = default;
 
+    /// Draw with up to `samples` samples to each pixel, as many as the device can. Each pixel of the texture is
+    /// then the mean of them. To be called before the texture is first drawn into.
+    virtual void setSamples(uint32_t samples) = 0;
+
     virtual bool isRenderable() = 0;
 
     virtual PremultipliedImage readStillImage() = 0;

@@ -5,6 +5,7 @@
 #include <mln/webgpu/renderable_resource.hpp>
 #include <mln/webgpu/uniform_buffer.hpp>
 #include <mln/webgpu/vertex_attribute.hpp>
+#include <mln/util/hash.hpp>
 #include <mln/util/logging.hpp>
 #include <mln/shaders/shader_defines.hpp>
 #include <mln/gfx/color_mode.hpp>
@@ -297,10 +298,16 @@ WGPURenderPipeline ShaderProgram::getRenderPipeline(const gfx::Renderable& rende
                                                     gfx::DrawModeType drawModeType,
                                                     const std::optional<std::size_t> reuseHash,
                                                     const gfx::CullFaceMode& cullMode) {
-    (void)renderable;
+    // A pipeline draws with as many samples to each pixel as the renderable has.
+    const uint32_t sampleCount = renderable.getResource<webgpu::RenderableResource>().getSampleCount();
+    std::optional<std::size_t> cacheKey = reuseHash;
+    if (cacheKey && sampleCount > 1) {
+        cacheKey = util::hash(*cacheKey, sampleCount);
+    }
+
     // Check cache first
-    if (reuseHash.has_value()) {
-        auto it = renderPipelineCache.find(reuseHash.value());
+    if (cacheKey.has_value()) {
+        auto it = renderPipelineCache.find(cacheKey.value());
         if (it != renderPipelineCache.end()) {
             return it->second;
         }
@@ -308,11 +315,11 @@ WGPURenderPipeline ShaderProgram::getRenderPipeline(const gfx::Renderable& rende
 
     // Create new pipeline
     WGPURenderPipeline pipeline = createPipeline(
-        vertexLayouts, vertexLayoutCount, colorMode, depthMode, stencilMode, drawModeType, cullMode);
+        vertexLayouts, vertexLayoutCount, colorMode, depthMode, stencilMode, drawModeType, cullMode, sampleCount);
 
     // Cache the pipeline if we have a reuse hash
-    if (reuseHash.has_value() && pipeline) {
-        renderPipelineCache[reuseHash.value()] = pipeline;
+    if (cacheKey.has_value() && pipeline) {
+        renderPipelineCache[cacheKey.value()] = pipeline;
     }
 
     return pipeline;
@@ -642,7 +649,8 @@ WGPURenderPipeline ShaderProgram::createPipeline(const WGPUVertexBufferLayout* v
                                                  const gfx::DepthMode& depthMode,
                                                  const gfx::StencilMode& stencilMode,
                                                  gfx::DrawModeType drawModeType,
-                                                 const gfx::CullFaceMode& cullMode) {
+                                                 const gfx::CullFaceMode& cullMode,
+                                                 const uint32_t sampleCount) {
     WGPUDevice device = static_cast<WGPUDevice>(backend.getDevice());
 
     if (!hasVertexEntryPoint || !hasFragmentEntryPoint) {
@@ -801,7 +809,7 @@ WGPURenderPipeline ShaderProgram::createPipeline(const WGPUVertexBufferLayout* v
     pipelineDesc.fragment = &fragmentState;
     pipelineDesc.primitive = primitiveState;
     pipelineDesc.depthStencil = depthFormat != wgpu::TextureFormat::Undefined ? &depthStencilState : nullptr;
-    pipelineDesc.multisample.count = 1;
+    pipelineDesc.multisample.count = sampleCount;
     pipelineDesc.multisample.mask = 0xFFFFFFFF;
     pipelineDesc.multisample.alphaToCoverageEnabled = 0;
 

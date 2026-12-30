@@ -14,6 +14,8 @@ public:
                      Size size,
                      gfx::TextureChannelDataType type = gfx::TextureChannelDataType::UnsignedByte);
 
+    void setSamples(uint32_t samples) override;
+
     bool isRenderable() override;
 
     PremultipliedImage readStillImage() override;

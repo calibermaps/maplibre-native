@@ -50,6 +50,13 @@ MBGL_DEFINE_ENUM(CirclePitchScaleType,
                      {CirclePitchScaleType::Viewport, "viewport"},
                  });
 
+MBGL_DEFINE_ENUM(HeatmapGeometryModeType,
+                 {
+                     {HeatmapGeometryModeType::Point, "point"},
+                     {HeatmapGeometryModeType::Line, "line"},
+                     {HeatmapGeometryModeType::Polygon, "polygon"},
+                 });
+
 MBGL_DEFINE_ENUM(LineCapType,
                  {
                      {LineCapType::Round, "round"},

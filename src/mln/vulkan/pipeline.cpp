@@ -353,6 +353,7 @@ void PipelineInfo::setRenderable(const gfx::Renderable& value) {
     renderPass = renderableResource.getRenderPass().get();
 
     const auto extent = renderableResource.getExtent();
+    samples = renderableResource.getSamples();
 
     viewport = {.x = 0,
                 .y = 0,
@@ -420,6 +421,7 @@ std::size_t PipelineInfo::hash() const {
                       stencilDepthFail,
                       wideLines,
                       VkRenderPass(renderPass),
+                      samples,
                       vertexInputHash);
 }
 
