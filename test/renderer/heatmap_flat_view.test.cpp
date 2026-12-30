@@ -87,7 +87,8 @@ TEST(HeatmapFlatView, StaysSharpCloseToTheGround) {
     state.getProjMatrix(worldToClip);
     const Point<double> center = Projection::project(state.getLatLng(), state.getScale());
     const auto across = [&](const mat4& matrix) {
-        return std::abs(place(matrix, {center.x + 20, center.y, 0, 1})[0] - place(matrix, {center.x, center.y, 0, 1})[0]);
+        return std::abs(place(matrix, {center.x + 20, center.y, 0, 1})[0] -
+                        place(matrix, {center.x, center.y, 0, 1})[0]);
     };
     const auto closeRange = heatmapFlatView(state, worldToClip, {-10, 10});
     const auto wideRange = heatmapFlatView(state, worldToClip, {-900, 900});

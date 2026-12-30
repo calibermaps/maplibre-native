@@ -91,7 +91,8 @@ std::optional<HeatmapFlatView> heatmapFlatView(const TransformState& state,
     // the ray of each corner, from where it can first meet ground to where it leaves the lowest.
     const double height = (eye[2] - lowest) * pixelsPerMeter;
     std::vector<std::array<double, 2>> ground;
-    for (const auto& [x, y] : {std::pair{-1.0, -1.0}, std::pair{1.0, -1.0}, std::pair{-1.0, 1.0}, std::pair{1.0, 1.0}}) {
+    for (const auto& [x, y] :
+         {std::pair{-1.0, -1.0}, std::pair{1.0, -1.0}, std::pair{-1.0, 1.0}, std::pair{1.0, 1.0}}) {
         const vec3 distant = worldPoint(clipToWorld, {x, y, 1, 1});
         const auto add = [&](const double share) {
             const double dx = (distant[0] - eye[0]) * share;
@@ -163,8 +164,7 @@ std::optional<HeatmapFlatView> heatmapFlatView(const TransformState& state,
     const double sin = std::sin(best.angle);
     const double cos = std::cos(best.angle);
     const auto x = row(1.0 / best.halfWidth, -best.x * sin / best.halfWidth, -best.x * cos / best.halfWidth);
-    const auto y = row(
-        0.0, (cos - best.y * sin) / best.halfHeight, (-sin - best.y * cos) / best.halfHeight);
+    const auto y = row(0.0, (cos - best.y * sin) / best.halfHeight, (-sin - best.y * cos) / best.halfHeight);
     const auto w = row(0.0, sin, cos);
 
     HeatmapFlatView view;
@@ -233,14 +233,14 @@ void HeatmapLayerTweaker::execute(LayerGroupBase& layerGroup, const PaintParamet
         // Heatmap tile drawables render into the heatmap layer's own render
         // target, never into the terrain drape targets (gl-js does not drape it)
         mat4 matrix = getTileMatrix(tileID,
-                                     parameters,
-                                     {0.f, 0.f},
-                                     TranslateAnchorType::Viewport,
-                                     nearClipped,
-                                     inViewportPixelUnits,
-                                     drawable,
-                                     /*aligned=*/false,
-                                     /*renderToTerrain=*/false);
+                                    parameters,
+                                    {0.f, 0.f},
+                                    TranslateAnchorType::Viewport,
+                                    nearClipped,
+                                    inViewportPixelUnits,
+                                    drawable,
+                                    /*aligned=*/false,
+                                    /*renderToTerrain=*/false);
         if (flatView) {
             mat4 tileToWorld;
             parameters.state.matrixFor(tileToWorld, tileID);

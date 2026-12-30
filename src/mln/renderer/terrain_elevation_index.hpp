@@ -45,8 +45,8 @@ public:
         /// none
         float minHeight = 0.0f;
 
-        /// The lowest and the highest height, unexaggerated, around the part of the tile from `from` to `to` (0 to 1 across
-        /// it): of the blocks of `blockSize` texels that it touches, so never too narrow, and quick to ask for.
+        /// The lowest and the highest height, unexaggerated, around the part of the tile from `from` to `to` (0 to 1
+        /// across it): of the blocks of `blockSize` texels that it touches, so never too narrow, and quick to ask for.
         /// The first is above the second where there is no data.
         std::pair<float, float> range(Point<double> from, Point<double> to) const;
 
