@@ -1115,16 +1115,18 @@ void RenderTerrain::update(RenderOrchestrator& orchestrator,
             const OverscaledTileID tileID(unwrapped.canonical.z, unwrapped.wrap, unwrapped.canonical);
             const auto lc = drawableDemLayer.find(tileID);
             float layer = lc != drawableDemLayer.end() ? lc->second : -1.0f;
-            std::array<float, 4> coords = {{1.0f / util::EXTENT, 0.0f, 0.0f, static_cast<float>(demDim)}};
             if (groundPlaceholders.contains(unwrapped)) {
                 const auto own = demArrayLayer.find(unwrapped);
                 layer = own != demArrayLayer.end() ? static_cast<float>(own->second) : -1.0f;
-            } else if (const auto cc = drawableDemCoords.find(tileID); cc != drawableDemCoords.end()) {
-                coords = cc->second;
             }
             if (layer < 0.0f) {
                 continue;
             }
+            const auto cc = drawableDemCoords.find(tileID);
+            const std::array<float, 4> coords =
+                cc != drawableDemCoords.end()
+                    ? cc->second
+                    : std::array<float, 4>{{1.0f / util::EXTENT, 0.0f, 0.0f, static_cast<float>(demDim)}};
             instances.push_back({tileID, coords, layer, getDrawableSkirtEdges(tileID)});
             util::hash_combine(sig, std::hash<OverscaledTileID>{}(tileID));
             util::hash_combine(sig, static_cast<int>(layer));
@@ -1918,8 +1920,13 @@ void RenderTerrain::updateGroundPlaceholders([[maybe_unused]] gfx::Context& cont
             placeholder.image.begin(), placeholder.image.end(), image->data.get(), image->data.get() + image->bytes());
 #if MLN_RENDER_BACKEND_OPENGL
         if (demDim > 0 && (changed || !demArrayLayer.contains(tile.id))) {
-            // For the instanced depth pass, at the size of the other layers, which the first DEM tile tells
-            packDEMArrayLayer(context, tile.id, placeholderImage(edges, demDim, demEncoding));
+            // The instanced depth pass reads the same texels, from the corner of a layer as large as the others,
+            // whose size the first DEM tile tells
+            const auto size = static_cast<uint32_t>(demDim + 4);
+            PremultipliedImage layer(Size{size, size});
+            layer.fill(0);
+            PremultipliedImage::copy(*image, layer, {0, 0}, {0, 0}, image->size);
+            packDEMArrayLayer(context, tile.id, layer);
         }
 #endif
         if (changed) {
