@@ -6,10 +6,7 @@
       "height": 512
     }
   },
-  "center": [
-    0,
-    40
-  ],
+  "center": [0, 40],
   "zoom": 1,
   "sources": {
     "geojson": {
@@ -17,74 +14,16 @@
       "data": {
         "type": "FeatureCollection",
         "features": [
-          {
-            "type": "Feature",
-            "properties": {},
-            "geometry": {
-              "type": "LineString",
-              "coordinates": [
-                [
-                  -70,
-                  10
-                ],
-                [
-                  -10,
-                  10
-                ]
-              ]
-            }
-          },
-          {
-            "type": "Feature",
-            "properties": {},
-            "geometry": {
-              "type": "Point",
-              "coordinates": [
-                30,
-                10
-              ]
-            }
-          },
-          {
-            "type": "Feature",
-            "properties": {},
-            "geometry": {
-              "type": "LineString",
-              "coordinates": [
-                [
-                  -70,
-                  75
-                ],
-                [
-                  -10,
-                  75
-                ]
-              ]
-            }
-          },
-          {
-            "type": "Feature",
-            "properties": {},
-            "geometry": {
-              "type": "Point",
-              "coordinates": [
-                30,
-                75
-              ]
-            }
-          }
+          {"type": "Feature", "properties": {}, "geometry": {"type": "LineString", "coordinates": [[-70, 10], [-10, 10]]}},
+          {"type": "Feature", "properties": {}, "geometry": {"type": "Point", "coordinates": [30, 10]}},
+          {"type": "Feature", "properties": {}, "geometry": {"type": "LineString", "coordinates": [[-70, 75], [-10, 75]]}},
+          {"type": "Feature", "properties": {}, "geometry": {"type": "Point", "coordinates": [30, 75]}}
         ]
       }
     }
   },
   "layers": [
-    {
-      "id": "background",
-      "type": "background",
-      "paint": {
-        "background-color": "white"
-      }
-    },
+    {"id": "background", "type": "background", "paint": {"background-color": "white"}},
     {
       "id": "heatmap",
       "type": "heatmap",
@@ -92,29 +31,11 @@
       "paint": {
         "heatmap-radius": 30,
         "heatmap-intensity": 0.8,
-        "heatmap-color": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "heatmap-density"
-          ],
-          0,
-          "rgba(0, 0, 0, 0)",
-          1,
-          "rgba(0, 0, 0, 1)"
-        ]
+        "heatmap-color": ["interpolate", ["linear"], ["heatmap-density"], 0, "rgba(0, 0, 0, 0)", 1, "rgba(0, 0, 0, 1)"]
       },
-      "layout": {
-        "heatmap-geometry-mode": "polygon"
-      }
+      "layout": {"heatmap-geometry-mode": "polygon"}
     }
   ],
-  "projection": {
-    "type": "globe"
-  },
-  "sky": {
-    "atmosphere-blend": 0.0
-  }
+  "projection": {"type": "globe"},
+  "sky": {"atmosphere-blend": 0.0}
 }

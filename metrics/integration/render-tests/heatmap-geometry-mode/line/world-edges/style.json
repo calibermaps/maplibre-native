@@ -2,16 +2,16 @@
   "version": 8,
   "metadata": {
     "test": {
-      "description": "The outline of a polygon is drawn along the south edge of the world as along the north edge. GL JS's test at zoom -1 and 256 px, at native's lowest zoom, 0, and 512 px.",
-      "width": 512,
-      "height": 512
+      "description": "The outline of a polygon is drawn along the south edge of the world as along the north edge.",
+      "width": 256,
+      "height": 256
     }
   },
   "center": [
     0,
     0
   ],
-  "zoom": 0,
+  "zoom": -1,
   "sources": {
     "geojson": {
       "type": "geojson",

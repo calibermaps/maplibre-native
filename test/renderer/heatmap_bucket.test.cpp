@@ -192,8 +192,7 @@ TEST(HeatmapBucket, PolygonsAlongTheNorthEdgeOfTheWorldReachThePole) {
     auto away = makeBucket("polygon");
     addFeature(*away, FeatureType::Polygon, {{{100, 0}, {200, 0}, {200, 100}, {100, 100}, {100, 0}}});
     const auto awayVertices = fillVertices(*away);
-    EXPECT_TRUE(
-        std::none_of(awayVertices.begin(), awayVertices.end(), [](const auto& v) { return v.y < 0; }));
+    EXPECT_TRUE(std::none_of(awayVertices.begin(), awayVertices.end(), [](const auto& v) { return v.y < 0; }));
 }
 
 TEST(HeatmapBucket, PolygonHolesAreKept) {
