@@ -37,6 +37,7 @@ MapLibre welcomes participation and contributions from everyone. Please read [`C
 
   </details>
 - Export `MLNPluginStyleLayer` and `MLNBackendResource` from the dynamic framework ([#4731](https://github.com/maplibre/maplibre-native/pull/4731)).
+- Add `MLNHeatmapStyleLayer.heatmapGeometryMode` for the new `heatmap-geometry-mode` layout property, which spreads lines along their length, and polygons over their area or along their outlines, in a heatmap layer instead of drawing only their vertices ([#5243](https://github.com/maplibre/maplibre-native/issues/5243)).
 
 ## 6.27.0
 

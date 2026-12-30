@@ -119,6 +119,8 @@ template std::optional<PropertyExpression<bool>> convertFunctionToExpression<boo
 template std::optional<PropertyExpression<CirclePitchScaleType>> convertFunctionToExpression<CirclePitchScaleType>(
     const Convertible&, Error&, bool);
 template std::optional<PropertyExpression<float>> convertFunctionToExpression<float>(const Convertible&, Error&, bool);
+template std::optional<PropertyExpression<HeatmapGeometryModeType>>
+convertFunctionToExpression<HeatmapGeometryModeType>(const Convertible&, Error&, bool);
 template std::optional<PropertyExpression<HillshadeIlluminationAnchorType>>
 convertFunctionToExpression<HillshadeIlluminationAnchorType>(const Convertible&, Error&, bool);
 template std::optional<PropertyExpression<IconTextFitType>> convertFunctionToExpression<IconTextFitType>(

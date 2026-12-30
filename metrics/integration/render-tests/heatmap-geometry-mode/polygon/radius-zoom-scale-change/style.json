@@ -1,0 +1,100 @@
+{
+  "version": 8,
+  "metadata": {
+    "test": {
+      "width": 256,
+      "height": 256,
+      "pixelRatio": 2,
+      "operations": [
+        [
+          "wait"
+        ],
+        [
+          "setZoom",
+          4
+        ],
+        [
+          "wait"
+        ]
+      ]
+    }
+  },
+  "center": [
+    0,
+    0
+  ],
+  "zoom": 3,
+  "sources": {
+    "geojson": {
+      "type": "geojson",
+      "data": {
+        "type": "FeatureCollection",
+        "features": [
+          {
+            "type": "Feature",
+            "properties": {},
+            "geometry": {
+              "type": "Polygon",
+              "coordinates": [
+                [
+                  [
+                    -6,
+                    -6
+                  ],
+                  [
+                    6,
+                    -6
+                  ],
+                  [
+                    6,
+                    6
+                  ],
+                  [
+                    -6,
+                    6
+                  ],
+                  [
+                    -6,
+                    -6
+                  ]
+                ]
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  "layers": [
+    {
+      "id": "background",
+      "type": "background",
+      "paint": {
+        "background-color": "white"
+      }
+    },
+    {
+      "id": "heatmap",
+      "type": "heatmap",
+      "source": "geojson",
+      "paint": {
+        "heatmap-radius": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          3,
+          16,
+          4,
+          21
+        ]
+      },
+      "layout": {
+        "heatmap-geometry-mode": "polygon"
+      }
+    }
+  ]
+}

@@ -17,5 +17,24 @@ const std::array<TextureInfo, 2> HeatmapShaderSource::textures = {
     TextureInfo{3, idHeatmapDepthTexture},
 };
 
+using HeatmapLineShaderSource = ShaderSource<BuiltIn::HeatmapLineShader, gfx::Backend::Type::Vulkan>;
+
+const std::array<AttributeInfo, 4> HeatmapLineShaderSource::attributes = {
+    AttributeInfo{0, gfx::AttributeDataType::Short4, idHeatmapSegmentVertexAttribute},
+    AttributeInfo{1, gfx::AttributeDataType::Short2, idHeatmapCornerVertexAttribute},
+    AttributeInfo{2, gfx::AttributeDataType::Float2, idHeatmapWeightVertexAttribute},
+    AttributeInfo{3, gfx::AttributeDataType::Float2, idHeatmapRadiusVertexAttribute},
+};
+const std::array<TextureInfo, 0> HeatmapLineShaderSource::textures = {};
+
+using HeatmapFillShaderSource = ShaderSource<BuiltIn::HeatmapFillShader, gfx::Backend::Type::Vulkan>;
+
+const std::array<AttributeInfo, 3> HeatmapFillShaderSource::attributes = {
+    AttributeInfo{0, gfx::AttributeDataType::Short2, idHeatmapPosVertexAttribute},
+    AttributeInfo{1, gfx::AttributeDataType::Float2, idHeatmapWeightVertexAttribute},
+    AttributeInfo{2, gfx::AttributeDataType::Float2, idHeatmapRadiusVertexAttribute},
+};
+const std::array<TextureInfo, 0> HeatmapFillShaderSource::textures = {};
+
 } // namespace shaders
 } // namespace mln

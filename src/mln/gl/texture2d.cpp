@@ -92,6 +92,9 @@ void Texture2D::updateTextureData(const void* data) noexcept {
 
 void Texture2D::create() {
     allocateTexture();
+    // A texture the pool hands back is not bound, and the sampler state below goes to the bound one.
+    context.activeTextureUnit = 0;
+    context.texture[0] = getTextureID();
     if (storageDirty) {
         updateTextureData();
     }

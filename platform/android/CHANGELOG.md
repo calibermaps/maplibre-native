@@ -1,13 +1,10 @@
 # Changelog MapLibre Native for Android
 
-## 13.8.1
-
-### Features and improvements
-
-- Capture feature properties when render introspection is enabled.
+## main
 
 ### ✨ Features and improvements
 
+- Add the `heatmap-geometry-mode` layout property, which spreads lines along their length, and polygons over their area or along their outlines, in a heatmap layer instead of drawing only their vertices. Set it with `PropertyFactory.heatmapGeometryMode()` ([#5243](https://github.com/maplibre/maplibre-native/issues/5243)).
 - With 3D terrain, pinch, rotate, tilt and quick-zoom gestures turn around the ground under the middle of the screen instead of a sea-level point beneath it. Add `MapLibreMap.getCenterAltitude()` and `setCenterAltitudeKeepingView(double)`: a target and zoom describe the same view only at the same centre altitude, so save the altitude with a `CameraPosition` and restore it before moving the camera back ([#4712](https://github.com/maplibre/maplibre-native/pull/4712)).
 - With 3D terrain, markers, view annotations, line-placed labels and the collision index sit on the terrain surface instead of at sea level, and `Projection.toScreenLocation` / `fromScreenLocation` and their batch versions answer on the terrain surface, from a copy of the terrain heights kept on the map side, without waiting on the render thread. Add `Projection.fromScreenLocationAtCenterAltitude` for code that turns a screen point into a camera target ([#4558](https://github.com/maplibre/maplibre-native/pull/4558)).
 
@@ -21,7 +18,29 @@
 - With 3D terrain, each height of the DEM stands at the centre of its pixel, where a hillshade or color-relief layer of the same source draws it, as in maplibre-gl-js. The terrain stood half a DEM pixel north-west of its data (about 6 m with 512 px tiles at zoom 12), so the shading of a hillshade did not line up with the slopes it shades ([#4971](https://github.com/maplibre/maplibre-native/pull/4971)).
 - Revalidate unusable cached resources when resuming an offline download ([#410](https://github.com/maplibre/maplibre-native/issues/410)).
 - A line label with `text-pitch-alignment: viewport` is no longer drawn folded over itself on a pitched map. Such a label follows its line as projected to the screen, where a bend that `text-max-angle` allowed at layout can be a hairpin: it is now left out once it turns by more than twice `text-max-angle` over three glyphs. While the camera moves, a label that was left out comes back only once it is within `text-max-angle` again, so it does not flicker; a map that is not pitched is unchanged ([#5030](https://github.com/maplibre/maplibre-native/pull/5030)).
-- Redraw `TextureView` maps when their window becomes visible, fixing an idle map in a dialog staying blank after returning from the background.
+- Heatmap layers now apply feature state to `heatmap-weight` and `heatmap-radius`.
+- Heatmap layers no longer count part of the map twice while its tiles load.
+- Heatmap layers answer feature queries, as in MapLibre GL JS: a point within the radius of a vertex, and with `heatmap-geometry-mode` a line or polygon outline within the radius, or anywhere inside a polygon.
+
+## 13.9.0
+
+### ✨ Features and improvements
+
+- Capture rendered feature info with `MapLibreMap.setCaptureRenderedFeatureInfo()`, which can be switched on and off at any time, and choose which source properties of the captured features are kept with `setCaptureRenderedFeatureProperties()`. A change applies only to tiles loaded after it. `MapLibreMapOptions.featureInfoEnabled()`, `MapLibreMapOptions.getFeatureInfoEnabled()` and the `app:maplibre_featureInfoEnabled` attribute are deprecated: they set the initial value of `setCaptureRenderedFeatureInfo()` ([#5183](https://github.com/maplibre/maplibre-native/pull/5183), [#5317](https://github.com/maplibre/maplibre-native/pull/5317)).
+- Add `MapLibreMapOptions.antialiasingSampleCount()` and the `maplibre_antialiasingSampleCount` attribute, which anti-alias the edges of the map's geometry, such as fill extrusions and model layers, with multisampling. The OpenGL ES renderer draws into a multisampled framebuffer and resolves it into the surface, so it works whatever EGL configs the device offers. Defaults to 1, which disables it ([#5306](https://github.com/maplibre/maplibre-native/pull/5306)).
+- Add `PluginLayer` for layers of a type that a plugin registers through the C plugin API, such as `gltf`. `Style.getLayer()` returns one for such a layer from the style JSON, and `new PluginLayer(id, type, sourceId)` creates one to add at runtime. Set its properties by their style-spec names with `PropertyValue` and `Expression`, as with any other layer ([#5287](https://github.com/maplibre/maplibre-native/pull/5287)).
+- Plugin API: a layer type can declare layout properties that are resource URLs, also as feature expressions such as `["get", "model_url"]`. The map loads the files that a tile's features name as dependencies of the tile, and passes the plugin the handle it created from each file ([#5060](https://github.com/maplibre/maplibre-native/pull/5060)).
+- Add `oklch()` colors and the `interpolate-oklch` expression, from maplibre-style-spec v26.7.0 ([#4970](https://github.com/maplibre/maplibre-native/pull/4970)).
+- A cached tile lookup whose request was cancelled no longer reads the cache database, so the tiles that are still needed load sooner while panning fast ([#5101](https://github.com/maplibre/maplibre-native/pull/5101)).
+
+### 🐞 Bug fixes
+
+- Redraw `TextureView` maps when their window becomes visible, fixing an idle map in a dialog staying blank after returning from the background ([#5149](https://github.com/maplibre/maplibre-native/pull/5149)).
+- With Vulkan, work around a PowerVR driver bug that failed to create the location indicator's pipeline, for example on a Pixel 11 Pro, and made the app run out of memory ([#5160](https://github.com/maplibre/maplibre-native/pull/5160)).
+- With Vulkan, a buffer that is updated with the bytes it already holds no longer leaves its other copy stale ([#5190](https://github.com/maplibre/maplibre-native/pull/5190)).
+- With OpenGL ES, overlapping symbols are drawn in their new order after the map rotates. They kept the order they had before the rotation ([#4978](https://github.com/maplibre/maplibre-native/pull/4978)).
+- With OpenGL ES, the location indicator layer no longer leaves a stale shader program in the GL state ([#5131](https://github.com/maplibre/maplibre-native/pull/5131)).
+- `number-format` applies `min-fraction-digits` and `max-fraction-digits` to currencies, as MapLibre GL JS does: `["number-format", 12.3, {"locale": "en-US", "currency": "USD", "max-fraction-digits": 0}]` shows `$12` instead of `$12.30`. An omitted limit keeps the currency's own digits ([#4744](https://github.com/maplibre/maplibre-native/pull/4744), [#4986](https://github.com/maplibre/maplibre-native/pull/4986)).
 
 ## 13.8.0
 
