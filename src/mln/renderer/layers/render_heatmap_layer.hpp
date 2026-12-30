@@ -13,6 +13,7 @@
 
 namespace mln {
 
+class HeatmapBlurTweaker;
 class HeatmapLayerTweaker;
 class HeatmapTextureLayerTweaker;
 using HeatmapLayerTweakerPtr = std::shared_ptr<HeatmapLayerTweaker>;
@@ -109,11 +110,7 @@ private:
 
     /// Set up the quads that average and blur each blur's polygon coverage and add it into the density
     /// texture, for the blurs of `ladder`. They are built again only when the blurs' targets change.
-    void updatePolygonPasses(gfx::Context&,
-                             gfx::ShaderRegistry&,
-                             const TransformState&,
-                             const PaintParameters&,
-                             const HeatmapPolygonBlurLadder& ladder);
+    void updatePolygonPasses(gfx::Context&, gfx::ShaderRegistry&, float pixelRatio, const HeatmapPolygonBlurLadder&);
 
     /// Remove and free the render targets of every polygon blur.
     void releasePolygonTargets(UniqueChangeRequestVec&);
@@ -174,6 +171,9 @@ private:
         RenderTargetPtr blurred;
         // The tweaker of the tile layer group that polygons are drawn into.
         LayerTweakerPtr tweaker;
+        // The tweakers of the quads that blur across into `blur` and down into `blurred`.
+        std::shared_ptr<HeatmapBlurTweaker> acrossTweaker;
+        std::shared_ptr<HeatmapBlurTweaker> downTweaker;
 
         // The target that polygons are drawn into.
         const RenderTargetPtr& polygonTarget() const { return area ? area : coverage; }
