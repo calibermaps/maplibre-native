@@ -86,20 +86,20 @@ MTLRenderPipelineStatePtr ShaderProgram::getRenderPipelineState(const gfx::Rende
                                                                 const gfx::ColorMode& colorMode,
                                                                 const std::optional<std::size_t> reuseHash) const {
     const auto& renderableResource = renderable.getResource<RenderableResource>();
+    const auto& rpd = renderableResource.getRenderPassDescriptor();
 
-    // A pipeline draws with as many samples to each pixel as the texture it draws into has.
+    // A pipeline must match the sample count of the target it draws into, and one shader draws into both the
+    // multisampled view and single-sampled offscreen targets, so the count is part of the cache key.
     NS::UInteger sampleCount = 1;
-    if (const auto& rpd = renderableResource.getRenderPassDescriptor()) {
+    if (rpd) {
         if (auto* colorTarget = rpd->colorAttachments()->object(0)) {
             if (auto* tex = colorTarget->texture()) {
                 sampleCount = tex->sampleCount();
             }
         }
     }
-    std::optional<std::size_t> cacheKey = reuseHash;
-    if (cacheKey && sampleCount > 1) {
-        cacheKey = util::hash(*cacheKey, sampleCount);
-    }
+    const auto cacheKey = reuseHash.has_value() ? std::optional<std::size_t>(mln::util::hash(*reuseHash, sampleCount))
+                                                : std::nullopt;
 
     if (cacheKey.has_value()) {
         // we'd like to reuse a previous value
@@ -112,7 +112,7 @@ MTLRenderPipelineStatePtr ShaderProgram::getRenderPipelineState(const gfx::Rende
     auto colorFormat = MTL::PixelFormat::PixelFormatBGRA8Unorm;
     std::optional<MTL::PixelFormat> depthFormat = std::nullopt;
     std::optional<MTL::PixelFormat> stencilFormat = std::nullopt;
-    if (const auto& rpd = renderableResource.getRenderPassDescriptor()) {
+    if (rpd) {
         if (auto* colorTarget = rpd->colorAttachments()->object(0)) {
             if (auto* tex = colorTarget->texture()) {
                 colorFormat = tex->pixelFormat();
@@ -174,6 +174,7 @@ MTLRenderPipelineStatePtr ShaderProgram::getRenderPipelineState(const gfx::Rende
     if (stencilFormat) {
         desc->setStencilAttachmentPixelFormat(*stencilFormat);
     }
+
     desc->setRasterSampleCount(sampleCount);
 
     NS::Error* error = nullptr;
