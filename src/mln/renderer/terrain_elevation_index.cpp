@@ -27,6 +27,41 @@ TerrainElevationIndex::Grid::Grid(const DEMData& dem)
             }
         }
     }
+    findRanges();
+}
+
+void TerrainElevationIndex::Grid::findRanges() {
+    const int32_t side = dim + 2;
+    blocksAcross = (side + blockSize - 1) / blockSize;
+    constexpr float infinity = std::numeric_limits<float>::infinity();
+    blocks.assign(static_cast<size_t>(blocksAcross) * blocksAcross, {infinity, -infinity});
+    for (int32_t y = 0; y < side; ++y) {
+        for (int32_t x = 0; x < side; ++x) {
+            const float height = heights[static_cast<size_t>(y) * side + x];
+            if (height < lowestGroundMeters) {
+                continue; // no data
+            }
+            auto& block = blocks[static_cast<size_t>(y / blockSize) * blocksAcross + x / blockSize];
+            block.first = std::min(block.first, height);
+            block.second = std::max(block.second, height);
+        }
+    }
+}
+
+std::pair<float, float> TerrainElevationIndex::Grid::range(const Point<double> from, const Point<double> to) const {
+    // The texels that heights are interpolated from there, by their place in `heights`, whose first is the border's
+    const auto block = [this](const double t, const int32_t next) {
+        return std::clamp(static_cast<int32_t>(std::floor(t * dim - 0.5)) + 1 + next, 0, dim + 1) / blockSize;
+    };
+    std::pair<float, float> result{std::numeric_limits<float>::infinity(), -std::numeric_limits<float>::infinity()};
+    for (int32_t y = block(from.y, 0); y <= block(to.y, 1); ++y) {
+        for (int32_t x = block(from.x, 0); x <= block(to.x, 1); ++x) {
+            const auto& heightsOf = blocks[static_cast<size_t>(y) * blocksAcross + x];
+            result.first = std::min(result.first, heightsOf.first);
+            result.second = std::max(result.second, heightsOf.second);
+        }
+    }
+    return result;
 }
 
 TerrainElevationIndex::TerrainElevationIndex(std::vector<Tile> tiles_,
@@ -62,6 +97,15 @@ TerrainElevationIndex::TerrainElevationIndex(std::vector<Tile> tiles_,
     std::sort(meshLevels.begin(), meshLevels.end(), [](const MeshLevel& a, const MeshLevel& b) { return a.z > b.z; });
     // The DEM tile each mesh tile is drawn on: the deepest under its center, no deeper than it. The
     // center is the north-west corner of the child tile south-east of it.
+    const auto addRange = [this](const std::pair<float, float>& range) {
+        if (range.first > range.second) {
+            return; // no data there
+        }
+        const double low = static_cast<double>(range.first) * exaggeration;
+        const double high = static_cast<double>(range.second) * exaggeration;
+        drawnRange = drawnRange ? std::pair{std::min(drawnRange->first, low), std::max(drawnRange->second, high)}
+                                : std::pair{low, high};
+    };
     for (const auto& id : meshTiles) {
         const int64_t across = int64_t{1} << id.canonical.z;
         const LatLng center(UnwrappedTileID(static_cast<uint8_t>(id.canonical.z + 1),
@@ -71,6 +115,8 @@ TerrainElevationIndex::TerrainElevationIndex(std::vector<Tile> tiles_,
         if (const Tile* dem = findTile(center, id.canonical.z, inTile)) {
             const double lowest = static_cast<double>(dem->grid->minHeight) * exaggeration;
             lowestDrawnElevation = std::min(lowestDrawnElevation.value_or(lowest), lowest);
+            const double half = std::exp2(static_cast<int>(dem->id.canonical.z) - static_cast<int>(id.canonical.z)) / 2;
+            addRange(dem->grid->range({inTile.x - half, inTile.y - half}, {inTile.x + half, inTile.y + half}));
         }
     }
 }

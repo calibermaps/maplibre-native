@@ -47,11 +47,12 @@ void TerrainLayerTweaker::execute(LayerGroupBase& layerGroup, const PaintParamet
 
     // Populate layer-level UBO with terrain properties
     auto& layerUniforms = layerGroup.mutableUniformBuffers();
+    const auto depth = RenderTerrain::depthOfDistance(parameters.transformParams.projMatrix);
     const TerrainEvaluatedPropsUBO propsUBO = {.unpack = terrain->getDEMUnpackVector(),
                                                .exaggeration = exaggeration,
                                                .elevation_offset = elevationOffset,
-                                               .pad1 = 0.0f,
-                                               .pad2 = 0.0f,
+                                               .depth_scale = depth[0],
+                                               .depth_offset = depth[1],
                                                .haze_color = {haze.color.r, haze.color.g, haze.color.b, haze.color.a},
                                                .haze_ramp = haze.ramp,
                                                .pad3 = 0.0f,

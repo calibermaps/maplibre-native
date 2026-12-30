@@ -16,6 +16,7 @@
 #include <mln/renderer/layers/heatmap_texture_layer_tweaker.hpp>
 #include <mln/renderer/layer_group.hpp>
 #include <mln/renderer/render_target.hpp>
+#include <mln/renderer/render_terrain.hpp>
 #include <mln/shaders/heatmap_layer_ubo.hpp>
 #include <mln/shaders/heatmap_texture_layer_ubo.hpp>
 #include <mln/renderer/update_parameters.hpp>
@@ -508,9 +509,13 @@ void RenderHeatmapLayer::update(gfx::ShaderRegistry& shaders,
     const auto pixelRatio = paintParameters.pixelRatio;
     const auto screenSize = Size{static_cast<uint32_t>(std::lround(viewportSize.width * pixelRatio)),
                                  static_cast<uint32_t>(std::lround(viewportSize.height * pixelRatio))};
+    // Over terrain the density texture holds a flat view of the ground, which spreads on the screen where a slope
+    // faces the camera, so on a screen of few pixels it has as many as the screen.
+    const bool onTerrain = paintParameters.terrain && paintParameters.terrain->isEnabled();
+    const int densityScale = onTerrain && pixelRatio < 2.0f ? 1 : GeometryDensityScale;
     const auto size = impl_cast(baseImpl).geometryMode() == HeatmapGeometryModeType::Point
                           ? Size{viewportSize.width / 2, viewportSize.height / 2}
-                          : scaledSize(screenSize, GeometryDensityScale);
+                          : scaledSize(screenSize, densityScale);
 
     // Set up a render target
     if (!renderTarget) {
@@ -600,7 +605,10 @@ void RenderHeatmapLayer::update(gfx::ShaderRegistry& shaders,
         const auto screenLength = static_cast<float>(std::max(viewportSize.width, viewportSize.height));
         ladder = heatmapPolygonBlurs(evaluated.get<HeatmapRadius>(), polygonBuckets, getID(), screenLength);
     }
-    const float largestScale = largestGroundScale(state);
+    float largestScale = largestGroundScale(state);
+    if (const auto flatView = heatmapFlatView(*evaluatedProperties, paintParameters)) {
+        largestScale = std::clamp(static_cast<float>(flatView->largestScale), largestScale, MaxGroundScale);
+    }
     std::vector<HeatmapPolygonTextureSizes> blurSizes;
     for (const auto& blur : ladder.blurs) {
         const float sigma = polygonBlurSigma(blur.radius, pixelRatio);

@@ -113,6 +113,13 @@ public:
             }
         }
 
+        // The color texture may have a new size. Metal draws only where every attachment reaches.
+        for (const auto& attachment : {depthTexture, stencilTexture}) {
+            if (attachment) {
+                attachment->setSize(colorTexture->getSize());
+            }
+        }
+
         // With several samples to each pixel there is no depth or stencil, which would need as many.
         if (depthTexture && !multisampledTexture) {
             depthTexture->create();

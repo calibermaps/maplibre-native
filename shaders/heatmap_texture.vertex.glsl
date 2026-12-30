@@ -16,9 +16,10 @@ layout (std140) uniform GlobalPaintParamsUBO {
 layout (std140) uniform HeatmapTexturePropsUBO {
     highp mat4 u_matrix;
     highp float u_opacity;
+    lowp float u_on_ground;
     lowp float props_pad1;
     lowp float props_pad2;
-    lowp float props_pad3;
+    highp mat4 u_ground_matrix;
 };
 
 void main() {

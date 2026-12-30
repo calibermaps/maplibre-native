@@ -10,6 +10,7 @@
 #include <optional>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace mln {
@@ -44,9 +45,21 @@ public:
         /// none
         float minHeight = 0.0f;
 
+        /// The lowest and the highest height, unexaggerated, around the part of the tile from `from` to `to` (0 to 1
+        /// across it): of the blocks of `blockSize` texels that it touches, so never too narrow, and quick to ask for.
+        /// The first is above the second where there is no data.
+        std::pair<float, float> range(Point<double> from, Point<double> to) const;
+
         float get(int32_t x, int32_t y) const {
             return heights[static_cast<size_t>(y + 1) * (dim + 2) + static_cast<size_t>(x + 1)];
         }
+
+    private:
+        static constexpr int32_t blockSize = 16;
+        /// The lowest and the highest of each block of `heights`, row by row, `blocksAcross` to a row
+        std::vector<std::pair<float, float>> blocks;
+        int32_t blocksAcross = 0;
+        void findRanges();
     };
 
     struct Tile {
@@ -82,6 +95,10 @@ public:
     /// (each mesh tile's own, or the ancestor it reads); nullopt without a mesh tile on one. Below sea
     /// level, the far plane has to reach down to it (TransformState::setLowestGround).
     std::optional<double> getLowestDrawnElevation() const { return lowestDrawnElevation; }
+    /// Exaggerated heights in metres of the lowest and the highest ground the mesh tiles draw, each from its part of
+    /// the DEM tile it reads; nullopt without a mesh tile on one. A mesh tile without elevation stands on
+    /// the ground around it, so it adds nothing.
+    std::optional<std::pair<double, double>> getDrawnRange() const { return drawnRange; }
     const std::vector<Tile>& getTiles() const { return tiles; }
     const std::vector<UnwrappedTileID>& getMeshTiles() const { return meshTiles; }
 
@@ -115,6 +132,7 @@ private:
     double maxElevation = 0.0;
     double minElevation = 0.0;
     std::optional<double> lowestDrawnElevation;
+    std::optional<std::pair<double, double>> drawnRange;
 };
 
 /// Coordinate of the terrain surface under a screen pixel (y-down view pixels, as rendered-feature

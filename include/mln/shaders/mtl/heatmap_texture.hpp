@@ -17,12 +17,13 @@ enum {
 struct alignas(16) HeatmapTexturePropsUBO {
     /*  0 */ float4x4 matrix;
     /* 64 */ float opacity;
-    /* 68 */ float pad1;
-    /* 72 */ float pad2;
-    /* 76 */ float pad3;
-    /* 80 */
+    /* 68 */ float on_ground;
+    /* 72 */ float pad1;
+    /* 76 */ float pad2;
+    /* 80 */ float4x4 ground_matrix;
+    /* 144 */
 };
-static_assert(sizeof(HeatmapTexturePropsUBO) == 5 * 16, "wrong size");
+static_assert(sizeof(HeatmapTexturePropsUBO) == 9 * 16, "wrong size");
 
 )";
 
@@ -59,7 +60,7 @@ struct ShaderSource<BuiltIn::HeatmapTextureShader, gfx::Backend::Type::Metal> {
 
     static const std::array<AttributeInfo, 1> attributes;
     static constexpr std::array<AttributeInfo, 0> instanceAttributes{};
-    static const std::array<TextureInfo, 2> textures;
+    static const std::array<TextureInfo, 3> textures;
 
     static constexpr auto prelude = heatmapTextureShaderPrelude;
     static constexpr auto source = R"(
@@ -86,18 +87,37 @@ FragmentStage vertex vertexMain(thread const VertexStage vertx [[stage_in]],
     };
 }
 
+// Where the ground seen at a place on the screen lies in the heatmap's flat view, or below 0 where there is none.
+float2 flat_position(float2 pos,
+                     device const HeatmapTexturePropsUBO& props,
+                     texture2d<float, access::sample> depth_texture,
+                     sampler depth_sampler) {
+    // The digits of unpack_depth, from the far plane back, which keeps their precision far away.
+    const float4 digits = round(depth_texture.sample(depth_sampler, pos) * 255.0);
+    const float4 weights = float4(1.0 / 256.0, 1.0 / 65536.0, 1.0 / 16777216.0, 1.0 / 4294967296.0);
+    const float from_far = 2.0 * dot(float4(256.0, 0.0, 0.0, 0.0) - digits, weights);
+    const float4 seen = props.ground_matrix * float4(pos.x * 2.0 - 1.0, 1.0 - pos.y * 2.0, 1.0, from_far);
+    if ((digits.x == 255.0 && digits.y == 255.0 && digits.z == 255.0) || seen.w <= 0.0) {
+        return float2(-1.0);
+    }
+    return max(float2(seen.x, -seen.y) / seen.w * 0.5 + 0.5, 0.0);
+}
+
 half4 fragment fragmentMain(FragmentStage in [[stage_in]],
                             device const HeatmapTexturePropsUBO& props [[buffer(idHeatmapTexturePropsUBO)]],
                             texture2d<float, access::sample> image [[texture(0)]],
                             texture2d<float, access::sample> color_ramp [[texture(1)]],
+                            texture2d<float, access::sample> depth_texture [[texture(2)]],
                             sampler image_sampler [[sampler(0)]],
-                            sampler color_ramp_sampler [[sampler(1)]]) {
+                            sampler color_ramp_sampler [[sampler(1)]],
+                            sampler depth_sampler [[sampler(2)]]) {
 
 #if defined(OVERDRAW_INSPECTOR)
     return half4(1.0);
 #endif
 
-    float t = image.sample(image_sampler, in.pos).r;
+    const float2 pos = props.on_ground == 0.0 ? in.pos : flat_position(in.pos, props, depth_texture, depth_sampler);
+    const float t = pos.x < 0.0 ? 0.0 : image.sample(image_sampler, pos).r;
     float4 color = color_ramp.sample(color_ramp_sampler, float2(t, 0.5));
     return half4(color * props.opacity);
 }

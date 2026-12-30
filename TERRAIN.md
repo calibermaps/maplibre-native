@@ -51,8 +51,12 @@ Terrain rendering enables draping the map over 3D elevation data from Digital El
   DEM in their vertex shaders and are displaced by the terrain elevation, on all four
   backends. The wall pattern of a patterned fill-extrusion is still shifted against
   maplibre-gl-js.
-  **Heatmap caveat:** kernels are elevated by their centre only, and the colour-ramp
-  composite is still a screen-space pass that draws over everything.
+  **Heatmap caveat:** with `heatmap-geometry-mode` `point`, the default, kernels are elevated by
+  their centre only, and the colour-ramp composite is still a screen-space pass that draws over
+  everything. With `line` and `polygon` the heatmap is drawn flat, as on a flat map, and each pixel
+  then takes the heat of the ground it shows, found from the packed terrain depth
+  (`HeatmapFlatView`). So the heat follows every slope, and ground behind a ridge adds none in front
+  of it. maplibre-gl-js raises each vertex instead and does not hide what is behind a ridge.
   **Circle and heatmap occlusion:** a circle or heatmap kernel whose centre is behind terrain is
   hidden, from the packed terrain depth texture in the vertex shader (`calculate_visibility`, as
   for symbols). maplibre-gl-js does this for circles but not for heatmap kernels, so the heatmap
@@ -1368,7 +1372,8 @@ terrain during placement sees the previous frame's state - the same first-frame 
 - Extend the draped-flag gamma handling to the line gradient/pattern/SDF variants
 - **(done)** Heatmap is elevated, not draped, as in gl-js (which does not drape it): each
   kernel is lifted to the DEM height at its centre in the kernel vertex shader, and the
-  colour-ramp composite stays a screen-space pass.
+  colour-ramp composite stays a screen-space pass. Lines and polygons (`heatmap-geometry-mode`)
+  are drawn flat, and the composite looks the ground of each pixel up in that.
 
 ## Testing
 

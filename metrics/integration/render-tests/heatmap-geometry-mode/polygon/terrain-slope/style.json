@@ -1,0 +1,221 @@
+{
+  "version": 8,
+  "metadata": {
+    "test": {
+      "description": "Polygon heatmap at pitch 70 over mountainsides that rise towards the camera: the blur spreads over pixels of the terrain's ground, as GL JS's ground scale texture has it, so the strips widen where the ground is near the camera, rather than as the plane at sea level would have them.",
+      "width": 512,
+      "height": 512,
+      "allowed": 0.0005
+    }
+  },
+  "center": [
+    11.52517,
+    47.34487
+  ],
+  "zoom": 12.5,
+  "pitch": 70,
+  "bearing": 0,
+  "sources": {
+    "terrain": {
+      "type": "raster-dem",
+      "tiles": [
+        "local://tiles/terrain-shading/{z}-{x}-{y}.terrain.png"
+      ],
+      "maxzoom": 12,
+      "tileSize": 256
+    },
+    "geojson": {
+      "type": "geojson",
+      "data": {
+        "type": "FeatureCollection",
+        "features": [
+          {
+            "type": "Feature",
+            "properties": {},
+            "geometry": {
+              "type": "Polygon",
+              "coordinates": [
+                [
+                  [
+                    11.475169999999999,
+                    47.30487
+                  ],
+                  [
+                    11.481169999999999,
+                    47.30487
+                  ],
+                  [
+                    11.481169999999999,
+                    47.39487
+                  ],
+                  [
+                    11.475169999999999,
+                    47.39487
+                  ],
+                  [
+                    11.475169999999999,
+                    47.30487
+                  ]
+                ]
+              ]
+            }
+          },
+          {
+            "type": "Feature",
+            "properties": {},
+            "geometry": {
+              "type": "Polygon",
+              "coordinates": [
+                [
+                  [
+                    11.497169999999999,
+                    47.30487
+                  ],
+                  [
+                    11.503169999999999,
+                    47.30487
+                  ],
+                  [
+                    11.503169999999999,
+                    47.39487
+                  ],
+                  [
+                    11.497169999999999,
+                    47.39487
+                  ],
+                  [
+                    11.497169999999999,
+                    47.30487
+                  ]
+                ]
+              ]
+            }
+          },
+          {
+            "type": "Feature",
+            "properties": {},
+            "geometry": {
+              "type": "Polygon",
+              "coordinates": [
+                [
+                  [
+                    11.519169999999999,
+                    47.30487
+                  ],
+                  [
+                    11.52517,
+                    47.30487
+                  ],
+                  [
+                    11.52517,
+                    47.39487
+                  ],
+                  [
+                    11.519169999999999,
+                    47.39487
+                  ],
+                  [
+                    11.519169999999999,
+                    47.30487
+                  ]
+                ]
+              ]
+            }
+          },
+          {
+            "type": "Feature",
+            "properties": {},
+            "geometry": {
+              "type": "Polygon",
+              "coordinates": [
+                [
+                  [
+                    11.54117,
+                    47.30487
+                  ],
+                  [
+                    11.54717,
+                    47.30487
+                  ],
+                  [
+                    11.54717,
+                    47.39487
+                  ],
+                  [
+                    11.54117,
+                    47.39487
+                  ],
+                  [
+                    11.54117,
+                    47.30487
+                  ]
+                ]
+              ]
+            }
+          },
+          {
+            "type": "Feature",
+            "properties": {},
+            "geometry": {
+              "type": "Polygon",
+              "coordinates": [
+                [
+                  [
+                    11.563169999999998,
+                    47.30487
+                  ],
+                  [
+                    11.569169999999998,
+                    47.30487
+                  ],
+                  [
+                    11.569169999999998,
+                    47.39487
+                  ],
+                  [
+                    11.563169999999998,
+                    47.39487
+                  ],
+                  [
+                    11.563169999999998,
+                    47.30487
+                  ]
+                ]
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  "terrain": {
+    "source": "terrain",
+    "exaggeration": 1
+  },
+  "layers": [
+    {
+      "id": "background",
+      "type": "background",
+      "paint": {
+        "background-color": "white"
+      }
+    },
+    {
+      "id": "hillshade",
+      "type": "hillshade",
+      "source": "terrain"
+    },
+    {
+      "id": "heatmap",
+      "type": "heatmap",
+      "source": "geojson",
+      "paint": {
+        "heatmap-radius": 30,
+        "heatmap-opacity": 0.8
+      },
+      "layout": {
+        "heatmap-geometry-mode": "polygon"
+      }
+    }
+  ]
+}

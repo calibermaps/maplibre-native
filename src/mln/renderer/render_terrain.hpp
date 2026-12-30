@@ -436,6 +436,17 @@ public:
         float demDim;
     };
 
+    /// Makes and uploads, before the frame is drawn, the textures of heights that `tiles` put together from finer
+    /// DEM tiles where no DEM tile of their own or above them is loaded, a few a frame, so that layers that look their
+    /// heights up while drawing (as in a render target of their own) draw with them in this frame. Until this is
+    /// called, a texture made for any caller is uploaded at once; after it, until the next frame, the next frame
+    /// uploads it, and the frame is not fully loaded.
+    void prepareDEMComposites(const std::vector<UnwrappedTileID>& tiles, gfx::Context&);
+
+    /// Whether a layer drew this frame without heights it asked for: put off for the frame's budget, or made while
+    /// the frame was drawn, too late to be uploaded for it. The frame is drawn again, and a still image waits.
+    bool demCompositesPending() const { return compositesPending; }
+
     /**
      * @brief Get the DEM texture and coordinate mapping covering the given tile,
      * from the matching DEM tile or its closest available ancestor. A tile with no
@@ -538,6 +549,11 @@ public:
     /// far-plane placeholder while the depth pass has not rendered yet
     const std::shared_ptr<gfx::Texture2D>& getDepthTexture(gfx::Context&);
 
+    /// What the depth pass writes a fragment's depth from: window depth = [0] - [1] / w. High over the ground of a
+    /// deep zoom z and w are both large, and the rounding of their quotient would move the ground by pixels.
+    /// {0, 0} where w does not tell the depth, which then comes from z.
+    static std::array<float, 2> depthOfDistance(const mat4& projMatrix);
+
     /// The depth texture once the depth pass has drawn into a target of `size`, else null. A custom
     /// layer is handed this rather than getDepthTexture(), which may still return the 1x1 far-plane
     /// placeholder, and for which no backend texture exists before the first draw.
@@ -591,6 +607,12 @@ private:
     bool depthDirty = true;
     // Of maxCompositesMadePerFrame. Declared here to fill the padding after depthDirty.
     uint32_t compositesMadeThisFrame = 0;
+    // Whether finerDEMTexture put off a texture by maxCompositesMadePerFrame this frame, or made one while the
+    // frame was drawn
+    bool compositesPending = false;
+    // Whether the frame is being drawn, from the end of prepareDEMComposites: a texture finerDEMTexture
+    // makes before then is uploaded at once
+    bool drawingDEMFrame = false;
     std::optional<mat4> lastDepthProjMatrix;
     // The group the depth target currently holds; re-attached (and the pass re-run) only when
     // the target or the group is new, not on every frame
@@ -733,7 +755,7 @@ private:
     std::map<UnwrappedTileID, uint32_t> demArrayLayer; // tile -> array layer index
     std::vector<uint32_t> demArrayFreeLayers;          // recycled layer slots
     uint32_t demArrayNextLayer = 0;                    // next never-used slot
-    void packDEMArrayLayer(gfx::Context&, const UnwrappedTileID&, const DEMData&);
+    void packDEMArrayLayer(gfx::Context&, const UnwrappedTileID&, const PremultipliedImage&);
     void freeDEMArrayLayer(const UnwrappedTileID&);
 
     // Instanced depth pass: one draw covers every mesh tile, sampling each tile's DEM from
@@ -774,7 +796,7 @@ private:
     /// edge point with none stands at the mean of the tile's others; a tile with none at all at the
     /// mean of the waiting tiles around it that have a height, so a stretch of waiting tiles stands
     /// at the height of the ground at its edge; otherwise at nearbyDEMHeight.
-    void updateGroundPlaceholders();
+    void updateGroundPlaceholders(gfx::Context&);
     /// The middle of the range of the loaded DEM inside a tile's ancestors up to three zoom levels
     /// above it, or 0. Not further: the z0 range spans every place the map has been, so a view
     /// reached by a jump from the Alps would stand at 2.6 km, over the camera.

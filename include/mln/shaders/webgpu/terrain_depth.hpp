@@ -39,8 +39,8 @@ struct TerrainEvaluatedPropsUBO {
     unpack: vec4<f32>,
     exaggeration: f32,
     elevation_offset: f32,
-    pad1: f32,
-    pad2: f32,
+    depth_scale: f32,
+    depth_offset: f32,
 };
 
 @group(0) @binding(1) var<uniform> globalIndex: GlobalIndexUBO;
@@ -67,7 +67,10 @@ fn main(in: VertexInput) -> VertexOutput {
                (pos.y == 8192.0 && (edges & 4) == 0) || (pos.x == 0.0 && (edges & 8) == 0);
     let ele_delta = select(0.0, props.elevation_offset, in.position.z == 1 && !bare);
     out.position = drawable.matrix * vec4<f32>(pos.x, pos.y, elevation - ele_delta, 1.0);
-    out.depth_zw = out.position.zw;
+    // The depth of the distance alone, which rounds less than z does (RenderTerrain::depthOfDistance)
+    out.depth_zw = vec2<f32>(
+        select(out.position.z, props.depth_scale * out.position.w - props.depth_offset, props.depth_scale > 0.0),
+        out.position.w);
     return out;
 }
 )";

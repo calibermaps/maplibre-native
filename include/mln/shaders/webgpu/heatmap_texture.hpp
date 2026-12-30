@@ -12,7 +12,7 @@ struct ShaderSource<BuiltIn::HeatmapTextureShader, gfx::Backend::Type::WebGPU> {
     static constexpr const char* name = "HeatmapTextureShader";
     static const std::array<AttributeInfo, 1> attributes;
     static constexpr std::array<AttributeInfo, 0> instanceAttributes{};
-    static const std::array<TextureInfo, 2> textures;
+    static const std::array<TextureInfo, 3> textures;
 
     static constexpr auto vertex = R"(
 struct VertexInput {
@@ -27,9 +27,10 @@ struct VertexOutput {
 struct HeatmapTextureUBO {
     matrix: mat4x4<f32>,
     opacity: f32,
+    on_ground: f32,
     pad1: f32,
     pad2: f32,
-    pad3: f32,
+    ground_matrix: mat4x4<f32>,
 };
 
 struct GlobalPaintParamsUBO {
@@ -64,20 +65,41 @@ struct FragmentInput {
 struct HeatmapTextureUBO {
     matrix: mat4x4<f32>,
     opacity: f32,
+    on_ground: f32,
     pad1: f32,
     pad2: f32,
-    pad3: f32,
+    ground_matrix: mat4x4<f32>,
 };
 
 @group(0) @binding(4) var<uniform> ubo: HeatmapTextureUBO;
 @group(1) @binding(0) var texture_sampler: sampler;
 @group(1) @binding(1) var heatmap_texture: texture_2d<f32>;
 @group(1) @binding(2) var color_ramp_texture: texture_2d<f32>;
+@group(1) @binding(3) var depth_sampler: sampler;
+@group(1) @binding(4) var depth_texture: texture_2d<f32>;
+
+// Where the ground seen at a place on the screen lies in the heatmap's flat view, or below 0 where there is none.
+fn flat_position(pos: vec2<f32>) -> vec2<f32> {
+    // The digits of unpack_depth, from the far plane back, which keeps their precision far away.
+    let digits = round(textureSampleLevel(depth_texture, depth_sampler, pos, 0.0) * 255.0);
+    let weights = vec4<f32>(1.0 / 256.0, 1.0 / 65536.0, 1.0 / 16777216.0, 1.0 / 4294967296.0);
+    let from_far = 2.0 * dot(vec4<f32>(256.0, 0.0, 0.0, 0.0) - digits, weights);
+    let seen = ubo.ground_matrix * vec4<f32>(pos.x * 2.0 - 1.0, 1.0 - pos.y * 2.0, 1.0, from_far);
+    if (all(digits.xyz == vec3<f32>(255.0)) || seen.w <= 0.0) {
+        return vec2<f32>(-1.0);
+    }
+    return max(vec2<f32>(seen.x, -seen.y) / seen.w * 0.5 + 0.5, vec2<f32>(0.0));
+}
 
 @fragment
 fn main(in: FragmentInput) -> @location(0) vec4<f32> {
-    let t = textureSample(heatmap_texture, texture_sampler, in.tex_coord).r;
-    let color = textureSample(color_ramp_texture, texture_sampler, vec2<f32>(t, 0.5));
+    var pos = in.tex_coord;
+    if (ubo.on_ground != 0.0) {
+        pos = flat_position(pos);
+    }
+    let density = textureSampleLevel(heatmap_texture, texture_sampler, pos, 0.0).r;
+    let t = select(density, 0.0, pos.x < 0.0);
+    let color = textureSampleLevel(color_ramp_texture, texture_sampler, vec2<f32>(t, 0.5), 0.0);
     return color * ubo.opacity;
 }
 )";

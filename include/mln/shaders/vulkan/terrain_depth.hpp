@@ -40,8 +40,8 @@ layout(set = LAYER_SET_INDEX, binding = idTerrainEvaluatedPropsUBO) uniform Terr
     vec4 unpack;
     float exaggeration;
     float elevation_offset;
-    float pad1;
-    float pad2;
+    float depth_scale;
+    float depth_offset;
 } props;
 
 layout(set = DRAWABLE_IMAGE_SET_INDEX, binding = 0) uniform sampler2D dem_sampler;
@@ -67,7 +67,8 @@ void main() {
     // Must match the transform the symbol pass applies, so the depth texture
     // and the symbols it occludes share one clip space
     applySurfaceTransform();
-    frag_depth_zw = gl_Position.zw;
+    // The depth of the distance alone, which rounds less than z does (RenderTerrain::depthOfDistance)
+    frag_depth_zw = vec2(props.depth_scale > 0.0 ? props.depth_scale * gl_Position.w - props.depth_offset : gl_Position.z, gl_Position.w);
 }
 )";
 

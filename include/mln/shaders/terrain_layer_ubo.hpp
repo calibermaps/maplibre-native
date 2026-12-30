@@ -44,8 +44,8 @@ struct alignas(16) TerrainEvaluatedPropsUBO {
     /*  0 */ std::array<float, 4> unpack; // DEM unpack vector for the source's encoding
     /* 16 */ float exaggeration;
     /* 20 */ float elevation_offset;
-    /* 24 */ float pad1;
-    /* 28 */ float pad2;
+    /* 24 */ float depth_scale; // window depth = depth_scale - depth_offset / w (RenderTerrain::depthOfDistance)
+    /* 28 */ float depth_offset;
     /* 32 */ std::array<float, 4> haze_color; // distance haze, premultiplied; clear when there is none
     /* 48 */ std::array<float, 2> haze_ramp;  // haze = clamp(x - y / view depth, 0, 1)^2 (TerrainLayerTweaker)
     /* 56 */ float pad3;

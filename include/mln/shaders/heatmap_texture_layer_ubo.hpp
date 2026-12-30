@@ -5,15 +5,18 @@
 namespace mln {
 namespace shaders {
 
+/// With `on_ground` 1, the heatmap was drawn into a flat view of the terrain (HeatmapFlatView), and
+/// `ground_matrix` takes (x, y, 1, 1 - z) of a screen position, in clip space over w, to that view's clip space.
 struct alignas(16) HeatmapTexturePropsUBO {
     /*  0 */ std::array<float, 4 * 4> matrix;
     /* 64 */ float opacity;
-    /* 68 */ float pad1;
-    /* 72 */ float pad2;
-    /* 76 */ float pad3;
-    /* 80 */
+    /* 68 */ float on_ground;
+    /* 72 */ float pad1;
+    /* 76 */ float pad2;
+    /* 80 */ std::array<float, 4 * 4> ground_matrix;
+    /* 144 */
 };
-static_assert(sizeof(HeatmapTexturePropsUBO) == 5 * 16);
+static_assert(sizeof(HeatmapTexturePropsUBO) == 9 * 16);
 
 /// A pass over heatmap polygon coverage, with heatmap-geometry-mode polygon. With `ratio` above 0, each texel takes the
 /// mean of the source over its footprint, `ratio` source texels across and down. Otherwise one direction of the blur:
