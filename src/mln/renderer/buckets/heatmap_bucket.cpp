@@ -294,13 +294,6 @@ void HeatmapBucket::addPoints(const GeometryCollection& geometry) {
     }
 }
 
-namespace {
-
-// The fewest cells to each side of a tile that lines and polygons are split into, as in GL JS.
-constexpr uint32_t MinShapeGranularity = 16;
-
-} // namespace
-
 // Adds one quad per segment of each line, clipped to the tile. Joins need no geometry of their own:
 // the kernel integrated along a line is the sum of its integrals along the segments. A segment
 // along the tile's right or bottom edge is left out by the clipping: the tile beside it holds the
@@ -309,16 +302,17 @@ constexpr uint32_t MinShapeGranularity = 16;
 void HeatmapBucket::addLines(const GeometryCollection& geometry, const CanonicalTileID& canonical) {
     const bool bottomRow = canonical.y == (1u << canonical.z) - 1;
     const auto bottom = static_cast<int16_t>(bottomRow ? util::EXTENT + 1 : util::EXTENT);
-    // Split where the line crosses the edges of the cells the tile is divided into, so that it follows the globe,
-    // as in GL JS, which divides it into at least MinShapeGranularity cells to each side.
-    const auto granularity = std::max(subdivisionGranularity.line.getGranularityForZoomLevel(canonical.z),
-                                      MinShapeGranularity);
+    // On the globe a line is split where it crosses the edges of the cells the tile is divided into, to follow it.
+    const auto granularity = subdivisionGranularity.line.getGranularityForZoomLevel(canonical.z);
+    const bool split = util::GLOBE_ENABLED && granularity >= 2;
     GeometryCollection subdivided;
-    subdivided.reserve(geometry.size());
-    for (const auto& line : geometry) {
-        subdivided.push_back(util::subdivideVertexLine(line, granularity));
+    if (split) {
+        subdivided.reserve(geometry.size());
+        for (const auto& line : geometry) {
+            subdivided.push_back(util::subdivideVertexLine(line, granularity));
+        }
     }
-    for (const auto& line : util::clipLines(subdivided, 0, 0, util::EXTENT, bottom)) {
+    for (const auto& line : util::clipLines(split ? subdivided : geometry, 0, 0, util::EXTENT, bottom)) {
         for (std::size_t i = 1; i < line.size(); ++i) {
             addLineSegment(line[i - 1], line[i]);
         }
@@ -373,8 +367,7 @@ float HeatmapBucket::getQueryRadius(const RenderLayer& layer) const {
 // Triangulates the part of each polygon inside the tile. Its coverage is drawn from these triangles
 // and then blurred by the kernel.
 void HeatmapBucket::addPolygons(const GeometryCollection& geometry, const CanonicalTileID& canonical) {
-    const auto granularity = std::max(subdivisionGranularity.fill.getGranularityForZoomLevel(canonical.z),
-                                      MinShapeGranularity);
+    const auto granularity = subdivisionGranularity.fill.getGranularityForZoomLevel(canonical.z);
     for (auto& polygon : classifyRings(geometry)) {
         // Optimize polygons with many interior rings for earcut tessellation.
         limitHoles(polygon, 500);
@@ -393,25 +386,10 @@ void HeatmapBucket::addPolygons(const GeometryCollection& geometry, const Canoni
             continue;
         }
 
-        // Triangulated and split at the edges of the cells, so that it follows the globe, as in GL JS. A ring
-        // that clipping has left with no area, such as one along the edge of a tile, has no triangles, and adds
-        // nothing.
-        // A polygon within one cell, and away from the poles, is triangulated as it is.
-        int16_t minX = util::EXTENT, minY = util::EXTENT, maxX = 0, maxY = 0;
-        for (const auto& ring : clipped) {
-            for (const auto& point : ring) {
-                minX = std::min(minX, point.x);
-                minY = std::min(minY, point.y);
-                maxX = std::max(maxX, point.x);
-                maxY = std::max(maxY, point.y);
-            }
-        }
-        const int32_t cellSize = util::EXTENT / static_cast<int32_t>(granularity);
-        const bool atPole = (canonical.y == 0 && minY == 0) ||
-                            (canonical.y == (1u << canonical.z) - 1 && maxY == util::EXTENT);
-        const bool oneCell = minX / cellSize == (maxX - 1) / cellSize && minY / cellSize == (maxY - 1) / cellSize;
+        // On the globe a polygon is split at the edges of the cells the tile is divided into, to follow it, and at
+        // the edge of the world reaches the pole.
         std::vector<uint32_t> indices;
-        if (oneCell && !atPole) {
+        if (!util::GLOBE_ENABLED || granularity < 2) {
             indices = mapbox::earcut(clipped);
         } else {
             auto result = util::subdividePolygon(clipped, canonical, granularity, /*generateOutlineLines=*/false);
@@ -423,6 +401,8 @@ void HeatmapBucket::addPolygons(const GeometryCollection& geometry, const Canoni
             }
             clipped = GeometryCollection{std::move(corners)};
         }
+        // A ring that clipping has left with no area, such as one along the edge of a tile, has no
+        // triangles, and adds nothing.
         if (indices.empty()) {
             continue;
         }

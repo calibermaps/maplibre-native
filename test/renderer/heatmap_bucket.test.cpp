@@ -3,7 +3,6 @@
 
 #include <mln/renderer/bucket_parameters.hpp>
 #include <mln/renderer/buckets/heatmap_bucket.hpp>
-#include <mln/util/subdivision.hpp>
 #include <mln/renderer/layers/render_heatmap_layer.hpp>
 #include <mln/renderer/property_evaluation_parameters.hpp>
 #include <mln/style/expression/dsl.hpp>
@@ -11,9 +10,10 @@
 #include <mln/style/conversion/layer.hpp>
 #include <mln/style/layers/heatmap_layer_impl.hpp>
 #include <mln/util/constants.hpp>
+#include <mln/util/subdivision.hpp>
 
-#include <array>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
@@ -27,7 +27,10 @@ namespace {
 using Segment = std::array<int16_t, 4>;
 
 // Builds a bucket for a heatmap layer with the given heatmap-geometry-mode and paint properties.
-std::unique_ptr<HeatmapBucket> makeBucket(const std::string& geometryMode, const std::string& paint = "{}") {
+std::unique_ptr<HeatmapBucket> makeBucket(
+    const std::string& geometryMode,
+    const std::string& paint = "{}",
+    const SubdivisionGranularitySetting granularity = SubdivisionGranularitySetting::none()) {
     style::conversion::Error error;
     auto layer = style::conversion::convertJSON<std::unique_ptr<style::Layer>>(
         R"({"type": "heatmap", "id": "heatmap", "source": "s", "layout": {"heatmap-geometry-mode": ")" + geometryMode +
@@ -42,8 +45,11 @@ std::unique_ptr<HeatmapBucket> makeBucket(const std::string& geometryMode, const
         impl,
         impl->paint.untransitioned().evaluate(PropertyEvaluationParameters(0.0f),
                                               style::HeatmapPaintProperties::PossiblyEvaluated()));
-    const BucketParameters parameters{
-        .tileID = OverscaledTileID(0, 0, 0), .mode = MapMode::Static, .pixelRatio = 1.0f, .layerType = nullptr};
+    const BucketParameters parameters{.tileID = OverscaledTileID(0, 0, 0),
+                                      .mode = MapMode::Static,
+                                      .pixelRatio = 1.0f,
+                                      .layerType = nullptr,
+                                      .subdivisionGranularity = granularity};
     return std::make_unique<HeatmapBucket>(parameters, std::vector<Immutable<style::LayerProperties>>{properties});
 }
 
@@ -52,8 +58,7 @@ void addFeature(HeatmapBucket& bucket,
                 FeatureType type,
                 const GeometryCollection& geometry,
                 const PropertyMap& properties = {},
-                // A tile away from the poles, whose polygons the globe would extend to them.
-                const CanonicalTileID& canonical = CanonicalTileID(2, 1, 1)) {
+                const CanonicalTileID& canonical = CanonicalTileID(1, 0, 0)) {
     bucket.addFeature(
         StubGeometryTileFeature{{}, type, geometry.clone(), properties}, geometry, {}, PatternLayerMap(), 0, canonical);
 }
@@ -178,21 +183,32 @@ TEST(HeatmapBucket, PolygonsWithNoAreaInTheTileAddNothing) {
     EXPECT_TRUE(bucket->fillSegments.empty());
 }
 
-TEST(HeatmapBucket, PolygonsAlongTheNorthEdgeOfTheWorldReachThePole) {
-    auto bucket = makeBucket("polygon");
-    addFeature(*bucket,
-               FeatureType::Polygon,
-               {{{100, 0}, {200, 0}, {200, 100}, {100, 100}, {100, 0}}},
-               {},
-               CanonicalTileID(1, 0, 0));
-    const auto vertices = fillVertices(*bucket);
-    EXPECT_TRUE(std::any_of(vertices.begin(), vertices.end(), [](const auto& v) { return v.y == util::NORTH_POLE_Y; }));
+// On the globe, shapes are split to follow it, and polygons along the edge of the world reach the pole. On a flat map
+// they are drawn as they are.
+TEST(HeatmapBucket, ShapesAreSplitOnTheGlobeOnly) {
+    if (!util::GLOBE_ENABLED) {
+        GTEST_SKIP() << "Built without the globe";
+    }
+    const GeometryCollection line = {{{0, 100}, {8000, 100}}};
+    const GeometryCollection polygon = {{{100, 0}, {8000, 0}, {8000, 100}, {100, 100}, {100, 0}}};
+    const auto reachesThePole = [](const HeatmapBucket& bucket) {
+        const auto vertices = fillVertices(bucket);
+        return std::any_of(vertices.begin(), vertices.end(), [](const auto& v) { return v.y == util::NORTH_POLE_Y; });
+    };
 
-    // Away from the pole, the same polygon is as it is.
-    auto away = makeBucket("polygon");
-    addFeature(*away, FeatureType::Polygon, {{{100, 0}, {200, 0}, {200, 100}, {100, 100}, {100, 0}}});
-    const auto awayVertices = fillVertices(*away);
-    EXPECT_TRUE(std::none_of(awayVertices.begin(), awayVertices.end(), [](const auto& v) { return v.y < 0; }));
+    auto flat = makeBucket("polygon");
+    addFeature(*flat, FeatureType::LineString, line);
+    addFeature(*flat, FeatureType::Polygon, polygon);
+    EXPECT_EQ(4u, flat->lineVertices.elements());
+    EXPECT_EQ(5u, flat->fillVertices.elements());
+    EXPECT_FALSE(reachesThePole(*flat));
+
+    auto globe = makeBucket("polygon", "{}", SubdivisionGranularitySetting::globe());
+    addFeature(*globe, FeatureType::LineString, line);
+    addFeature(*globe, FeatureType::Polygon, polygon);
+    EXPECT_GT(globe->lineVertices.elements(), 100u);
+    EXPECT_GT(globe->fillVertices.elements(), 100u);
+    EXPECT_TRUE(reachesThePole(*globe));
 }
 
 TEST(HeatmapBucket, PolygonHolesAreKept) {
@@ -380,6 +396,5 @@ TEST(HeatmapBucket, PolygonsOverOneSegmentAreSplit) {
                        2.0;
         }
     }
-    // The triangles are split at the edges of the cells, where their corners are rounded to whole tile units.
-    EXPECT_NEAR(area, covered, area * 1e-5);
+    EXPECT_NEAR(area, covered, 1.0);
 }

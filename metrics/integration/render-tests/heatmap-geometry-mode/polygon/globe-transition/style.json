@@ -1,0 +1,142 @@
+{
+  "version": 8,
+  "metadata": {
+    "test": {
+      "description": "Polygon heatmap halfway between the globe and the flat map, where the ground, and the blur over it, are drawn between the two.",
+      "width": 512,
+      "height": 512
+    }
+  },
+  "center": [
+    10,
+    40
+  ],
+  "zoom": 11.5,
+  "pitch": 60,
+  "projection": {
+    "type": "globe"
+  },
+  "sources": {
+    "geojson": {
+      "type": "geojson",
+      "data": {
+        "type": "FeatureCollection",
+        "features": [
+          {
+            "type": "Feature",
+            "properties": {},
+            "geometry": {
+              "type": "Polygon",
+              "coordinates": [
+                [
+                  [
+                    9.97,
+                    39.985
+                  ],
+                  [
+                    10.0,
+                    39.985
+                  ],
+                  [
+                    10.0,
+                    40.005
+                  ],
+                  [
+                    9.97,
+                    40.005
+                  ],
+                  [
+                    9.97,
+                    39.985
+                  ]
+                ]
+              ]
+            }
+          },
+          {
+            "type": "Feature",
+            "properties": {},
+            "geometry": {
+              "type": "Polygon",
+              "coordinates": [
+                [
+                  [
+                    10.015,
+                    40.0
+                  ],
+                  [
+                    10.065000000000001,
+                    40.0
+                  ],
+                  [
+                    10.065000000000001,
+                    40.03
+                  ],
+                  [
+                    10.015,
+                    40.03
+                  ],
+                  [
+                    10.015,
+                    40.0
+                  ]
+                ]
+              ]
+            }
+          },
+          {
+            "type": "Feature",
+            "properties": {},
+            "geometry": {
+              "type": "Polygon",
+              "coordinates": [
+                [
+                  [
+                    9.93,
+                    40.04
+                  ],
+                  [
+                    10.01,
+                    40.04
+                  ],
+                  [
+                    10.01,
+                    40.089999999999996
+                  ],
+                  [
+                    9.93,
+                    40.089999999999996
+                  ],
+                  [
+                    9.93,
+                    40.04
+                  ]
+                ]
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  "layers": [
+    {
+      "id": "background",
+      "type": "background",
+      "paint": {
+        "background-color": "white"
+      }
+    },
+    {
+      "id": "heatmap",
+      "type": "heatmap",
+      "source": "geojson",
+      "layout": {
+        "heatmap-geometry-mode": "polygon"
+      },
+      "paint": {
+        "heatmap-radius": 30
+      }
+    }
+  ]
+}
