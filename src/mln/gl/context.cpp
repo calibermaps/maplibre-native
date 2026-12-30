@@ -522,11 +522,10 @@ void Context::resolveFramebuffer(const MultisampledFramebuffer& source, const Fr
 }
 
 std::unique_ptr<gfx::OffscreenTexture> Context::createOffscreenTexture(const Size size,
-                                                                       const gfx::TextureChannelDataType type,
-                                                                       const uint32_t samples) {
+                                                                       const gfx::TextureChannelDataType type) {
     MLN_TRACE_FUNC();
 
-    return std::make_unique<gl::OffscreenTexture>(*this, size, type, samples);
+    return std::make_unique<gl::OffscreenTexture>(*this, size, type);
 }
 
 std::unique_ptr<gfx::DrawScopeResource> Context::createDrawScopeResource() {
@@ -681,12 +680,10 @@ gfx::DynamicTexturePtr Context::createDynamicTexture(Size size, gfx::TexturePixe
     return std::make_shared<DynamicTexture>(*this, size, pixelType);
 }
 
-RenderTargetPtr Context::createRenderTarget(const Size size,
-                                            const gfx::TextureChannelDataType type,
-                                            const uint32_t samples) {
+RenderTargetPtr Context::createRenderTarget(const Size size, const gfx::TextureChannelDataType type) {
     MLN_TRACE_FUNC();
 
-    return std::make_shared<RenderTarget>(*this, size, type, samples);
+    return std::make_shared<RenderTarget>(*this, size, type);
 }
 
 Framebuffer Context::createFramebuffer(const gfx::Texture2D& color) {

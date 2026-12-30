@@ -100,10 +100,8 @@ std::unique_ptr<gfx::OffscreenTexture> Context::createOffscreenTexture(Size size
     return std::make_unique<OffscreenTexture>(*this, size, type, depth, stencil);
 }
 
-std::unique_ptr<gfx::OffscreenTexture> Context::createOffscreenTexture(Size size,
-                                                                       gfx::TextureChannelDataType type,
-                                                                       const uint32_t samples) {
-    return std::make_unique<OffscreenTexture>(*this, size, type, true, false, samples);
+std::unique_ptr<gfx::OffscreenTexture> Context::createOffscreenTexture(Size size, gfx::TextureChannelDataType type) {
+    return std::make_unique<OffscreenTexture>(*this, size, type, true, false);
 }
 
 std::unique_ptr<gfx::CommandEncoder> Context::createCommandEncoder() {
@@ -154,10 +152,8 @@ gfx::DynamicTexturePtr Context::createDynamicTexture(Size size, gfx::TexturePixe
     return std::make_shared<DynamicTexture>(*this, size, pixelType);
 }
 
-RenderTargetPtr Context::createRenderTarget(const Size size,
-                                            const gfx::TextureChannelDataType type,
-                                            const uint32_t samples) {
-    return std::make_shared<RenderTarget>(*this, size, type, samples);
+RenderTargetPtr Context::createRenderTarget(const Size size, const gfx::TextureChannelDataType type) {
+    return std::make_shared<RenderTarget>(*this, size, type);
 }
 
 void Context::resetState(gfx::DepthMode, gfx::ColorMode) {

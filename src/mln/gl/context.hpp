@@ -140,9 +140,7 @@ public:
 
     gfx::DynamicTexturePtr createDynamicTexture(Size size, gfx::TexturePixelType pixelType) override;
 
-    RenderTargetPtr createRenderTarget(const Size size,
-                                       const gfx::TextureChannelDataType type,
-                                       uint32_t samples) override;
+    RenderTargetPtr createRenderTarget(const Size size, const gfx::TextureChannelDataType type) override;
 
     Framebuffer createFramebuffer(const gfx::Texture2D& color);
 
@@ -222,9 +220,7 @@ private:
     State<value::CullFaceWinding> cullFaceWinding;
 
 public:
-    std::unique_ptr<gfx::OffscreenTexture> createOffscreenTexture(Size,
-                                                                  gfx::TextureChannelDataType,
-                                                                  uint32_t samples) override;
+    std::unique_ptr<gfx::OffscreenTexture> createOffscreenTexture(Size, gfx::TextureChannelDataType) override;
 
 private:
     std::unique_ptr<gfx::RenderbufferResource> createRenderbufferResource(gfx::RenderbufferPixelType,

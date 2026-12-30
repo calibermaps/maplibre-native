@@ -16,12 +16,10 @@ public:
                              const Size size_,
                              const gfx::TextureChannelDataType type_,
                              bool depth,
-                             [[maybe_unused]] bool stencil,
-                             const uint32_t samples_)
+                             [[maybe_unused]] bool stencil)
         : context(context_),
           size(size_),
-          type(type_),
-          samples(samples_) {
+          type(type_) {
         assert(!size.isEmpty());
         colorTexture = context.createTexture2D();
         colorTexture->setSize(size);
@@ -160,6 +158,8 @@ public:
         }
     }
 
+    void setSamples(const uint32_t samples_) { samples = samples_; }
+
     PremultipliedImage readStillImage() {
         assert(static_cast<Texture2D*>(colorTexture.get())->getMetalTexture());
 
@@ -204,7 +204,7 @@ private:
     gfx::Texture2DPtr colorTexture;
     gfx::Texture2DPtr depthTexture;
     gfx::Texture2DPtr stencilTexture;
-    const uint32_t samples;
+    uint32_t samples = 1;
     MTLTexturePtr multisampledTexture;
     int multisampledBytes = 0;
     MTLCommandBufferPtr commandBuffer;
@@ -212,14 +212,13 @@ private:
     MTLRenderPassDescriptorPtr renderPassDescriptor;
 };
 
-OffscreenTexture::OffscreenTexture(Context& context,
-                                   const Size size_,
-                                   const gfx::TextureChannelDataType type,
-                                   bool depth,
-                                   bool stencil,
-                                   const uint32_t samples)
-    : gfx::OffscreenTexture(
-          size_, std::make_unique<OffscreenTextureResource>(context, size_, type, depth, stencil, samples)) {}
+OffscreenTexture::OffscreenTexture(
+    Context& context, const Size size_, const gfx::TextureChannelDataType type, bool depth, bool stencil)
+    : gfx::OffscreenTexture(size_, std::make_unique<OffscreenTextureResource>(context, size_, type, depth, stencil)) {}
+
+void OffscreenTexture::setSamples(const uint32_t samples) {
+    getResource<OffscreenTextureResource>().setSamples(samples);
+}
 
 bool OffscreenTexture::isRenderable() {
     assert(false);

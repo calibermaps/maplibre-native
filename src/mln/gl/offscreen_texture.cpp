@@ -8,14 +8,10 @@ namespace gl {
 
 class OffscreenTextureResource final : public gl::RenderableResource {
 public:
-    OffscreenTextureResource(gl::Context& context_,
-                             const Size size_,
-                             const gfx::TextureChannelDataType type_,
-                             const uint32_t samples_)
+    OffscreenTextureResource(gl::Context& context_, const Size size_, const gfx::TextureChannelDataType type_)
         : context(context_),
           size(size_),
-          type(type_),
-          samples(samples_) {
+          type(type_) {
         assert(!size.isEmpty());
         texture = context.createTexture2D();
         texture->setSize(size);
@@ -57,6 +53,8 @@ public:
         }
     }
 
+    void setSamples(const uint32_t samples_) { samples = samples_; }
+
     PremultipliedImage readStillImage() {
         assert(framebuffer);
         context.bindFramebuffer = framebuffer->framebuffer;
@@ -73,16 +71,17 @@ private:
     Size size;
     gfx::Texture2DPtr texture;
     const gfx::TextureChannelDataType type;
-    const uint32_t samples;
+    uint32_t samples = 1;
     std::optional<gl::Framebuffer> framebuffer;
     std::optional<gl::MultisampledFramebuffer> multisampled;
 };
 
-OffscreenTexture::OffscreenTexture(gl::Context& context,
-                                   const Size size_,
-                                   const gfx::TextureChannelDataType type,
-                                   const uint32_t samples)
-    : gfx::OffscreenTexture(size_, std::make_unique<OffscreenTextureResource>(context, size_, type, samples)) {}
+OffscreenTexture::OffscreenTexture(gl::Context& context, const Size size_, const gfx::TextureChannelDataType type)
+    : gfx::OffscreenTexture(size_, std::make_unique<OffscreenTextureResource>(context, size_, type)) {}
+
+void OffscreenTexture::setSamples(const uint32_t samples) {
+    getResource<OffscreenTextureResource>().setSamples(samples);
+}
 
 bool OffscreenTexture::isRenderable() {
     try {

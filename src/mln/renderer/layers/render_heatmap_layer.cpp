@@ -960,20 +960,17 @@ void RenderHeatmapLayer::updatePolygonTargets(gfx::Context& context,
     while (polygonBlurTargets.size() < sizes.size()) {
         const auto& sized = sizes[polygonBlurTargets.size()];
 
-        // Polygons are drawn with several samples to each texel into the area texture, or the coverage
-        // texture where there is none.
         PolygonBlurTargets blur;
         if (!sized.areaSize.isEmpty()) {
-            blur.area = context.createRenderTarget(
-                sized.areaSize, gfx::TextureChannelDataType::HalfFloat, PolygonSamples);
+            blur.area = context.createRenderTarget(sized.areaSize, gfx::TextureChannelDataType::HalfFloat);
         }
-        blur.coverage = context.createRenderTarget(
-            sized.size, gfx::TextureChannelDataType::HalfFloat, sized.areaSize.isEmpty() ? PolygonSamples : 1);
+        blur.coverage = context.createRenderTarget(sized.size, gfx::TextureChannelDataType::HalfFloat);
         blur.blur = context.createRenderTarget(sized.size, gfx::TextureChannelDataType::HalfFloat);
         blur.blurred = context.createRenderTarget(sized.size, gfx::TextureChannelDataType::HalfFloat);
         if ((!sized.areaSize.isEmpty() && !blur.area) || !blur.coverage || !blur.blur || !blur.blurred) {
             break;
         }
+        blur.polygonTarget()->setSamples(PolygonSamples);
 
         // Polygons are drawn into a tile layer group; each later pass is one quad in a group of its own.
         bool created = true;

@@ -23,16 +23,11 @@ namespace webgpu {
 
 class OffscreenTextureResource final : public webgpu::RenderableResource {
 public:
-    OffscreenTextureResource(Context& context_,
-                             const Size size_,
-                             const gfx::TextureChannelDataType type_,
-                             bool depth,
-                             bool stencil,
-                             const uint32_t samples)
+    OffscreenTextureResource(
+        Context& context_, const Size size_, const gfx::TextureChannelDataType type_, bool depth, bool stencil)
         : context(context_),
           size(size_),
-          type(type_),
-          multisampled(samples >= multisampledSampleCount) {
+          type(type_) {
         assert(!size.isEmpty());
 
         // Create color texture
@@ -341,6 +336,8 @@ public:
         return taken;
     }
 
+    void setSamples(const uint32_t samples) { multisampled = samples >= multisampledSampleCount; }
+
     void setSizeListener(std::function<void(const Size&)> listener) { sizeListener = std::move(listener); }
 
 private:
@@ -439,22 +436,21 @@ private:
     const gfx::TextureChannelDataType type;
     gfx::Texture2DPtr colorTexture;
     gfx::Texture2DPtr depthTexture;
-    const bool multisampled;
+    bool multisampled = false;
     MultisampledTexture multisampledColor;
     MultisampledTexture multisampledDepth;
     std::function<void(const Size&)> sizeListener;
 };
 
-OffscreenTexture::OffscreenTexture(Context& context,
-                                   const Size size_,
-                                   const gfx::TextureChannelDataType type,
-                                   bool depth,
-                                   bool stencil,
-                                   const uint32_t samples)
-    : gfx::OffscreenTexture(size_,
-                            std::make_unique<OffscreenTextureResource>(context, size_, type, depth, stencil, samples)) {
+OffscreenTexture::OffscreenTexture(
+    Context& context, const Size size_, const gfx::TextureChannelDataType type, bool depth, bool stencil)
+    : gfx::OffscreenTexture(size_, std::make_unique<OffscreenTextureResource>(context, size_, type, depth, stencil)) {
     auto& offscreenResource = getResource<OffscreenTextureResource>();
     offscreenResource.setSizeListener([this](const Size& newSize) { setRenderableSize(newSize); });
+}
+
+void OffscreenTexture::setSamples(const uint32_t samples) {
+    getResource<OffscreenTextureResource>().setSamples(samples);
 }
 
 bool OffscreenTexture::isRenderable() {

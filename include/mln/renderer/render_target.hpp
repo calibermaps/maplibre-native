@@ -28,13 +28,15 @@ using LayerGroupBasePtr = std::shared_ptr<LayerGroupBase>;
 /// Render target class
 class RenderTarget {
 public:
-    /// With `samples` above 1, the layer groups are drawn with up to that many samples to each pixel, and each
-    /// pixel of the texture is the mean of them.
-    RenderTarget(gfx::Context& context, const Size size, const gfx::TextureChannelDataType type, uint32_t samples = 1);
+    RenderTarget(gfx::Context& context, const Size size, const gfx::TextureChannelDataType type);
     ~RenderTarget();
 
     /// Get the render target texture
     const gfx::Texture2DPtr& getTexture();
+
+    /// Draw the layer groups with up to `samples` samples to each pixel, as `gfx::OffscreenTexture::setSamples`
+    /// does. To be called before the first render.
+    void setSamples(uint32_t samples);
 
     /// @brief Add a layer group to the render target
     /// @param replace Flag to replace if exists

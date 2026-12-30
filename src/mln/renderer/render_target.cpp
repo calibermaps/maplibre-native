@@ -10,12 +10,9 @@
 
 namespace mln {
 
-RenderTarget::RenderTarget(gfx::Context& context_,
-                           const Size size,
-                           const gfx::TextureChannelDataType type,
-                           const uint32_t samples)
+RenderTarget::RenderTarget(gfx::Context& context_, const Size size, const gfx::TextureChannelDataType type)
     : context(context_) {
-    offscreenTexture = context.createOffscreenTexture(size, type, samples);
+    offscreenTexture = context.createOffscreenTexture(size, type);
 }
 
 RenderTarget::~RenderTarget() = default;
@@ -23,6 +20,10 @@ RenderTarget::~RenderTarget() = default;
 const gfx::Texture2DPtr& RenderTarget::getTexture() {
     return offscreenTexture->getTexture();
 };
+
+void RenderTarget::setSamples(const uint32_t samples) {
+    offscreenTexture->setSamples(samples);
+}
 
 bool RenderTarget::addLayerGroup(LayerGroupBasePtr layerGroup, const bool replace) {
     const auto index = layerGroup->getLayerIndex();

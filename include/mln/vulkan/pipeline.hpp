@@ -44,9 +44,9 @@ public:
 
     // external values (used in hash)
     vk::RenderPass renderPass{};
-    vk::SampleCountFlagBits samples{vk::SampleCountFlagBits::e1};
     vk::Viewport viewport{};
     vk::Rect2D scissorRect{};
+    vk::SampleCountFlagBits samples{vk::SampleCountFlagBits::e1};
 
     // dynamic values (not part of the pipeline/ignored in hash)
     struct {

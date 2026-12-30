@@ -9,10 +9,7 @@ namespace vulkan {
 
 class OffscreenTextureResource final : public RenderableResource {
 public:
-    OffscreenTextureResource(RendererBackend& backend_,
-                             const Size size,
-                             const gfx::TextureChannelDataType type_,
-                             const uint32_t maxSamples)
+    OffscreenTextureResource(RendererBackend& backend_, const Size size, const gfx::TextureChannelDataType type_)
         : RenderableResource(backend_),
           type(type_) {
         assert(!size.isEmpty());
@@ -29,23 +26,6 @@ public:
                                          .wrapU = gfx::TextureWrapType::Clamp,
                                          .wrapV = gfx::TextureWrapType::Clamp});
         texture.setUsage(Texture2DUsage::Attachment);
-
-        // Draw with as many samples to each pixel as the device can, up to `maxSamples`, into a texture that the
-        // render pass resolves into the color texture.
-        const auto supported = backend.getDeviceProperties().limits.framebufferColorSampleCounts;
-        for (uint32_t n = 2; n <= maxSamples; n *= 2) {
-            if (supported & static_cast<vk::SampleCountFlagBits>(n)) {
-                samples = static_cast<vk::SampleCountFlagBits>(n);
-            }
-        }
-        if (samples != vk::SampleCountFlagBits::e1) {
-            multisampledTexture = backend.getContext().createTexture2D();
-            auto& multisampled = static_cast<Texture2D&>(*multisampledTexture);
-            multisampled.setSize(size);
-            multisampled.setFormat(gfx::TexturePixelType::RGBA, type);
-            multisampled.setUsage(Texture2DUsage::MultisampledAttachment);
-            multisampled.setSamples(samples);
-        }
 
         backend.getContext().renderingStats().numFrameBuffers++;
     }
@@ -81,6 +61,27 @@ public:
     }
 
     const vk::UniqueFramebuffer& getFramebuffer() const override { return framebuffer; };
+
+    /// Draw with as many samples to each pixel as the device can, up to `maxSamples`, into a texture that the
+    /// render pass resolves into the color texture.
+    void setSamples(const uint32_t maxSamples) {
+        assert(!renderPass);
+        const auto supported = backend.getDeviceProperties().limits.framebufferColorSampleCounts;
+        for (uint32_t n = 2; n <= maxSamples; n *= 2) {
+            if (supported & static_cast<vk::SampleCountFlagBits>(n)) {
+                samples = static_cast<vk::SampleCountFlagBits>(n);
+            }
+        }
+        if (samples == vk::SampleCountFlagBits::e1) {
+            return;
+        }
+        multisampledTexture = backend.getContext().createTexture2D();
+        auto& multisampled = static_cast<Texture2D&>(*multisampledTexture);
+        multisampled.setSize(colorTexture->getSize());
+        multisampled.setFormat(gfx::TexturePixelType::RGBA, type);
+        multisampled.setUsage(Texture2DUsage::MultisampledAttachment);
+        multisampled.setSamples(samples);
+    }
 
     PremultipliedImage readStillImage() {
         if (!colorTexture) {
@@ -202,12 +203,14 @@ OffscreenTexture::OffscreenTexture(Context& context,
                                    const Size size_,
                                    const gfx::TextureChannelDataType type,
                                    [[maybe_unused]] bool depth,
-                                   [[maybe_unused]] bool stencil,
-                                   const uint32_t samples)
-    : gfx::OffscreenTexture(size_,
-                            std::make_unique<OffscreenTextureResource>(context.getBackend(), size_, type, samples)) {
+                                   [[maybe_unused]] bool stencil)
+    : gfx::OffscreenTexture(size_, std::make_unique<OffscreenTextureResource>(context.getBackend(), size_, type)) {
     assert(!depth);
     assert(!stencil);
+}
+
+void OffscreenTexture::setSamples(const uint32_t samples) {
+    getResource<OffscreenTextureResource>().setSamples(samples);
 }
 
 bool OffscreenTexture::isRenderable() {

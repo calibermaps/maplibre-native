@@ -12,8 +12,9 @@ class OffscreenTexture final : public gfx::OffscreenTexture {
 public:
     OffscreenTexture(gl::Context&,
                      Size size,
-                     gfx::TextureChannelDataType type = gfx::TextureChannelDataType::UnsignedByte,
-                     uint32_t samples = 1);
+                     gfx::TextureChannelDataType type = gfx::TextureChannelDataType::UnsignedByte);
+
+    void setSamples(uint32_t samples) override;
 
     bool isRenderable() override;
 

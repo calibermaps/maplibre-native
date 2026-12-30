@@ -351,9 +351,9 @@ void PipelineInfo::setRenderable(const gfx::Renderable& value) {
     const auto& renderableResource = value.getResource<RenderableResource>();
 
     renderPass = renderableResource.getRenderPass().get();
-    samples = renderableResource.getSamples();
 
     const auto extent = renderableResource.getExtent();
+    samples = renderableResource.getSamples();
 
     viewport = {.x = 0,
                 .y = 0,

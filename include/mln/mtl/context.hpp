@@ -99,9 +99,7 @@ public:
 
     gfx::DynamicTexturePtr createDynamicTexture(Size size, gfx::TexturePixelType pixelType) override;
 
-    RenderTargetPtr createRenderTarget(const Size size,
-                                       const gfx::TextureChannelDataType type,
-                                       uint32_t samples) override;
+    RenderTargetPtr createRenderTarget(const Size size, const gfx::TextureChannelDataType type) override;
 
     void resetState(gfx::DepthMode depthMode, gfx::ColorMode colorMode) override;
 
@@ -109,9 +107,7 @@ public:
 
     std::unique_ptr<gfx::OffscreenTexture> createOffscreenTexture(Size, gfx::TextureChannelDataType, bool, bool);
 
-    std::unique_ptr<gfx::OffscreenTexture> createOffscreenTexture(Size,
-                                                                  gfx::TextureChannelDataType,
-                                                                  uint32_t samples) override;
+    std::unique_ptr<gfx::OffscreenTexture> createOffscreenTexture(Size, gfx::TextureChannelDataType) override;
 
     std::unique_ptr<gfx::RenderbufferResource> createRenderbufferResource(gfx::RenderbufferPixelType,
                                                                           Size size) override;

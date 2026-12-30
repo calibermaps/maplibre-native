@@ -11,8 +11,9 @@ class Texture2D;
 
 class OffscreenTexture final : public gfx::OffscreenTexture {
 public:
-    OffscreenTexture(
-        Context&, Size size, gfx::TextureChannelDataType type, bool depth, bool stencil, uint32_t samples = 1);
+    OffscreenTexture(Context&, Size size, gfx::TextureChannelDataType type, bool depth, bool stencil);
+
+    void setSamples(uint32_t samples) override;
 
     bool isRenderable() override;
 

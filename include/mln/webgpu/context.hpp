@@ -46,9 +46,7 @@ public:
 
     // Resource creation
     std::unique_ptr<gfx::OffscreenTexture> createOffscreenTexture(Size, gfx::TextureChannelDataType, bool, bool);
-    std::unique_ptr<gfx::OffscreenTexture> createOffscreenTexture(Size,
-                                                                  gfx::TextureChannelDataType,
-                                                                  uint32_t samples) override;
+    std::unique_ptr<gfx::OffscreenTexture> createOffscreenTexture(Size, gfx::TextureChannelDataType) override;
     std::unique_ptr<gfx::CommandEncoder> createCommandEncoder() override;
     gfx::VertexAttributeArrayPtr createVertexAttributeArray() const override;
     gfx::UniqueDrawableBuilder createDrawableBuilder(std::string name) override;
@@ -62,9 +60,7 @@ public:
     LayerGroupPtr createLayerGroup(int32_t layerIndex, std::size_t initialCapacity, std::string name) override;
     gfx::Texture2DPtr createTexture2D() override;
     gfx::DynamicTexturePtr createDynamicTexture(Size size, gfx::TexturePixelType pixelType) override;
-    RenderTargetPtr createRenderTarget(const Size size,
-                                       const gfx::TextureChannelDataType type,
-                                       uint32_t samples) override;
+    RenderTargetPtr createRenderTarget(const Size size, const gfx::TextureChannelDataType type) override;
 
     // State management
     void resetState(gfx::DepthMode depthMode, gfx::ColorMode colorMode) override;

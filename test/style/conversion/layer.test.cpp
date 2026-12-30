@@ -3,9 +3,9 @@
 #include <mln/style/conversion/filter.hpp>
 #include <mln/style/conversion/json.hpp>
 #include <mln/style/conversion/layer.hpp>
-#include <mln/style/layers/background_layer_impl.hpp>
 #include <mln/style/layers/fill_extrusion_layer.hpp>
 #include <mln/style/layers/heatmap_layer.hpp>
+#include <mln/style/layers/background_layer_impl.hpp>
 
 #include <rapidjson/prettywriter.h>
 
@@ -132,40 +132,6 @@ TEST(StyleConversion, OverrideDefaults) {
     EXPECT_EQ(2u, roundTrippedObject.at("paint").getObject()->size());
 }
 
-TEST(StyleConversion, SetGenericProperties) {
-    auto layer = parseLayer(R"JSON({
-        "type": "symbol",
-        "id": "symbol",
-        "source": "composite",
-        "source-layer": "landmarks",
-        "filter": ["has", "monuments"],
-        "minzoom": 12,
-        "maxzoom": 18
-    })JSON");
-
-    ASSERT_NE(nullptr, layer);
-    EXPECT_EQ(parseFilter(R"FILTER(["has", "monuments"])FILTER").serialize(), layer->getFilter().serialize());
-    EXPECT_EQ(12.0f, layer->getMinZoom());
-    EXPECT_EQ(18.0f, layer->getMaxZoom());
-    EXPECT_EQ("landmarks", layer->getSourceLayer());
-
-    const JSValue newComposite("composite_2");
-    layer->setProperty("source", Convertible(&newComposite));
-    EXPECT_EQ("composite_2", layer->getSourceID());
-
-    const JSValue newSourceLayer("poi");
-    layer->setProperty("source-layer", Convertible(&newSourceLayer));
-    EXPECT_EQ("poi", layer->getSourceLayer());
-
-    const JSValue newMinZoom(1.0f);
-    layer->setProperty("minzoom", Convertible(&newMinZoom));
-    EXPECT_EQ(1.0f, layer->getMinZoom());
-
-    const JSValue newMaxZoom(22.0f);
-    layer->setProperty("maxzoom", Convertible(&newMaxZoom));
-    EXPECT_EQ(22.0f, layer->getMaxZoom());
-}
-
 TEST(StyleConversion, HeatmapGeometryMode) {
     auto layer = parseLayer(R"JSON({
         "type": "heatmap",
@@ -222,4 +188,38 @@ TEST(StyleConversion, FillExtrusionRoundedCornerDistanceTakesExpressions) {
     })JSON");
     ASSERT_NE(nullptr, layer);
     EXPECT_TRUE(static_cast<FillExtrusionLayer&>(*layer).getFillExtrusionRoundedCornerDistance().isExpression());
+}
+
+TEST(StyleConversion, SetGenericProperties) {
+    auto layer = parseLayer(R"JSON({
+        "type": "symbol",
+        "id": "symbol",
+        "source": "composite",
+        "source-layer": "landmarks",
+        "filter": ["has", "monuments"],
+        "minzoom": 12,
+        "maxzoom": 18
+    })JSON");
+
+    ASSERT_NE(nullptr, layer);
+    EXPECT_EQ(parseFilter(R"FILTER(["has", "monuments"])FILTER").serialize(), layer->getFilter().serialize());
+    EXPECT_EQ(12.0f, layer->getMinZoom());
+    EXPECT_EQ(18.0f, layer->getMaxZoom());
+    EXPECT_EQ("landmarks", layer->getSourceLayer());
+
+    const JSValue newComposite("composite_2");
+    layer->setProperty("source", Convertible(&newComposite));
+    EXPECT_EQ("composite_2", layer->getSourceID());
+
+    const JSValue newSourceLayer("poi");
+    layer->setProperty("source-layer", Convertible(&newSourceLayer));
+    EXPECT_EQ("poi", layer->getSourceLayer());
+
+    const JSValue newMinZoom(1.0f);
+    layer->setProperty("minzoom", Convertible(&newMinZoom));
+    EXPECT_EQ(1.0f, layer->getMinZoom());
+
+    const JSValue newMaxZoom(22.0f);
+    layer->setProperty("maxzoom", Convertible(&newMaxZoom));
+    EXPECT_EQ(22.0f, layer->getMaxZoom());
 }
