@@ -158,14 +158,7 @@ bool RenderHeatmapLayer::queryIntersectsFeature(const GeometryCoordinates& query
     if (mode != HeatmapGeometryModeType::Point && type != FeatureType::Point) {
         return util::polygonIntersectsBufferedMultiLine(queryGeometry, geometry, radius);
     }
-    for (const auto& ring : geometry) {
-        for (const auto& point : ring) {
-            if (util::polygonIntersectsBufferedPoint(queryGeometry, point, radius)) {
-                return true;
-            }
-        }
-    }
-    return false;
+    return util::polygonIntersectsBufferedMultiPoint(queryGeometry, geometry, radius);
 }
 
 namespace {
@@ -630,7 +623,7 @@ void RenderHeatmapLayer::update(gfx::ShaderRegistry& shaders,
     gfx::ShaderPtr heatmapLineShader;
     gfx::ShaderPtr heatmapFillShader;
 
-    // Every drawable adds its kernels into the density texture.
+    // Every drawable adds its kernels into the density texture, or its polygons into a coverage texture.
     const auto makeBuilder = [&](const char* name, const gfx::ShaderPtr& shader) {
         auto builder = context.createDrawableBuilder(name);
         builder->setShader(std::static_pointer_cast<gfx::ShaderProgramBase>(shader));

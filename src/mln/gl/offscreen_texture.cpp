@@ -28,15 +28,17 @@ public:
         // The texture may have been given a new size since it was made: make it and its framebuffer again
         // at that size, as the Metal, Vulkan and WebGPU offscreen textures do.
         if (framebuffer && framebuffer->size != texture->getSize()) {
-            multisampled.reset();
             framebuffer.reset();
         }
         if (!framebuffer) {
             size = texture->getSize();
             texture->create();
             framebuffer = context.createFramebuffer(*texture);
-            if (samples > 1) {
-                multisampled = context.createMultisampledFramebuffer(size, type, samples);
+        }
+        if (samples > 1) {
+            multisampled = context.getMultisampledFramebuffer(size, type, samples);
+            if (!multisampled) {
+                samples = 1;
             }
         }
         // Draw into the multisampled framebuffer, if there is one, and average it into the texture on `swap`.
@@ -73,7 +75,7 @@ private:
     const gfx::TextureChannelDataType type;
     uint32_t samples = 1;
     std::optional<gl::Framebuffer> framebuffer;
-    std::optional<gl::MultisampledFramebuffer> multisampled;
+    std::shared_ptr<gl::MultisampledFramebuffer> multisampled;
 };
 
 OffscreenTexture::OffscreenTexture(gl::Context& context, const Size size_, const gfx::TextureChannelDataType type)
