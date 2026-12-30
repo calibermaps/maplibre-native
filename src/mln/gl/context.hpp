@@ -64,13 +64,14 @@ public:
                                   const gfx::Renderbuffer<gfx::RenderbufferPixelType::DepthStencil>&);
     Framebuffer createFramebuffer(const gfx::Renderbuffer<gfx::RenderbufferPixelType::RGBA>&);
 
-    /// Makes an RGBA framebuffer of `type` drawn into with as many samples to each pixel as the device can, up to
-    /// `maxSamples`, or nothing where that is fewer than 2.
-    std::optional<MultisampledFramebuffer> createMultisampledFramebuffer(Size size,
-                                                                         gfx::TextureChannelDataType type,
-                                                                         uint32_t maxSamples);
+    /// An RGBA framebuffer of `type`, `size` large or larger, drawn into with as many samples to each pixel as the
+    /// device can, up to `maxSamples`, or null where it cannot take 2. Offscreen textures are drawn one after another,
+    /// so they share one, which is freed with the last of them.
+    std::shared_ptr<MultisampledFramebuffer> getMultisampledFramebuffer(Size size,
+                                                                        gfx::TextureChannelDataType type,
+                                                                        uint32_t maxSamples);
 
-    /// Fills each pixel of `target` with the mean of the samples of that pixel in `source`.
+    /// Fills each pixel of `target` with the mean of the samples of that pixel in `source`, which then loses them.
     void resolveFramebuffer(const MultisampledFramebuffer& source, const Framebuffer& target);
 
     template <typename Image,
@@ -208,6 +209,7 @@ private:
     std::unique_ptr<gl::UniformBufferAllocator> uboAllocator;
     size_t frameNum = 0;
     UniformBufferArrayGL globalUniformBuffers;
+    std::weak_ptr<MultisampledFramebuffer> multisampledFramebuffer;
 
 public:
     State<value::ActiveTextureUnit> activeTextureUnit;

@@ -42,14 +42,14 @@ layout (std140) uniform HeatmapBlurPropsUBO {
 highp float area() {
     highp vec2 lo = (gl_FragCoord.xy - 0.5) * u_ratio;
     highp vec2 hi = lo + u_ratio;
-    ivec2 first = ivec2(floor(lo));
-    ivec2 last = ivec2(ceil(hi)) - 1;
-    ivec2 size = textureSize(u_image, 0);
+    highp ivec2 first = ivec2(floor(lo));
+    highp ivec2 last = ivec2(ceil(hi)) - 1;
+    highp ivec2 size = textureSize(u_image, 0);
 
     highp float sum = 0.0;
-    for (int y = first.y; y <= last.y; y++) {
+    for (highp int y = first.y; y <= last.y; y++) {
         highp float wy = min(hi.y, float(y + 1)) - max(lo.y, float(y));
-        for (int x = first.x; x <= last.x; x++) {
+        for (highp int x = first.x; x <= last.x; x++) {
             highp float wx = min(hi.x, float(x + 1)) - max(lo.x, float(x));
             sum += wx * wy * texelFetch(u_image, clamp(ivec2(x, y), ivec2(0), size - 1), 0).r;
         }
