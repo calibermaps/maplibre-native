@@ -35,6 +35,10 @@ layout (std140) uniform HeatmapBlurPropsUBO {
     highp vec4 u_clip_to_ground_w;
     highp vec2 u_image_share;
     highp vec2 u_screen_share;
+    highp vec4 u_globe_eye; // w is globe_eye_height
+    highp vec4 u_globe_ray; // w is globe_transition
+    highp vec4 u_globe_ray_x; // w is globe_pixel
+    highp vec4 u_globe_ray_y;
 };
 
 // The mean of u_image over the footprint of this texel, u_ratio texels of u_image on each side,
@@ -70,6 +74,31 @@ highp vec2 groundScale(highp vec2 ndc) {
     return vec2(length(across), length(down));
 }
 
+// The same on the globe, from the steps that the ground takes, where the line of sight meets it, from one pixel
+// of the screen to the next, across and down.
+highp vec2 globeScale(highp vec2 ndc) {
+    highp vec3 eye = u_globe_eye.xyz;
+    highp vec3 ray = u_globe_ray.xyz + ndc.x * u_globe_ray_x.xyz + ndc.y * u_globe_ray_y.xyz;
+    highp float b = dot(ray, eye);
+    highp float d = b * b - dot(ray, ray) * u_globe_eye.w;
+    if (b >= 0.0 || d <= 0.0) {
+        return vec2(0.0);
+    }
+    highp float slant = sqrt(d);
+    highp float t = u_globe_eye.w / (slant - b);
+    highp vec3 up = eye + t * ray;
+    highp vec3 across = (u_globe_ray_x.xyz + ray * (dot(u_globe_ray_x.xyz, up) / slant)) * t / u_half_size.x;
+    highp vec3 down = (u_globe_ray_y.xyz + ray * (dot(u_globe_ray_y.xyz, up) / slant)) * t / u_half_size.y;
+    return u_globe_ray_x.w * vec2(length(down), length(across)) / length(cross(across, down));
+}
+
+// Between the two projections the ground is drawn between them too, and so is its scale.
+highp vec2 drawnGroundScale(highp vec2 ndc) {
+    highp float transition = u_globe_ray.w;
+    highp vec2 flat_scale = transition < 1.0 ? groundScale(ndc) : vec2(0.0);
+    return transition > 0.0 ? mix(flat_scale, globeScale(ndc), transition) : flat_scale;
+}
+
 void main() {
     if (u_ratio.x > 0.0) {
         fragColor = vec4(area(), 1.0, 1.0, 1.0);
@@ -91,7 +120,7 @@ void main() {
     // The spread follows the ground: it is wider where a pixel of ground spans more of the screen.
     // Below 0.15 texels a neighbor's weight is under 1e-9, so a copy is exact, and the first tap's
     // weight can no longer round to 0 and make a pair's offset 0 / 0.
-    highp float sigma = u_sigma * dot(groundScale(ndc), u_axis);
+    highp float sigma = u_sigma * dot(drawnGroundScale(ndc), u_axis);
     if (!(sigma >= 0.15)) { // also a spread that is not a number
         fragColor = vec4(texture(u_image, pos).r, 1.0, 1.0, 1.0);
         return;

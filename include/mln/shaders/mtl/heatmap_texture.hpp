@@ -45,9 +45,13 @@ struct alignas(16) HeatmapBlurPropsUBO {
     /* 64 */ float4 clip_to_ground_w;
     /* 80 */ float2 image_share;
     /* 88 */ float2 screen_share;
-    /* 96 */
+    /* 96 */ float4 globe_eye; // w is globe_eye_height
+    /* 112 */ float4 globe_ray; // w is globe_transition
+    /* 128 */ float4 globe_ray_x; // w is globe_pixel
+    /* 144 */ float4 globe_ray_y;
+    /* 160 */
 };
-static_assert(sizeof(HeatmapBlurPropsUBO) == 6 * 16, "wrong size");
+static_assert(sizeof(HeatmapBlurPropsUBO) == 10 * 16, "wrong size");
 
 )";
 
@@ -171,6 +175,31 @@ float2 groundScale(const float2 ndc, device const HeatmapBlurPropsUBO& props) {
     return float2(length(across), length(down));
 }
 
+// The same on the globe, from the steps that the ground takes, where the line of sight meets it, from one pixel
+// of the screen to the next, across and down.
+float2 globeScale(const float2 ndc, device const HeatmapBlurPropsUBO& props) {
+    const float3 eye = props.globe_eye.xyz;
+    const float3 ray = props.globe_ray.xyz + ndc.x * props.globe_ray_x.xyz + ndc.y * props.globe_ray_y.xyz;
+    const float b = dot(ray, eye);
+    const float d = b * b - dot(ray, ray) * props.globe_eye.w;
+    if (b >= 0.0 || d <= 0.0) {
+        return float2(0.0);
+    }
+    const float slant = sqrt(d);
+    const float t = props.globe_eye.w / (slant - b);
+    const float3 up = eye + t * ray;
+    const float3 across = (props.globe_ray_x.xyz + ray * (dot(props.globe_ray_x.xyz, up) / slant)) * t / props.half_size.x;
+    const float3 down = (props.globe_ray_y.xyz + ray * (dot(props.globe_ray_y.xyz, up) / slant)) * t / props.half_size.y;
+    return props.globe_ray_x.w * float2(length(down), length(across)) / length(cross(across, down));
+}
+
+// Between the two projections the ground is drawn between them too, and so is its scale.
+float2 drawnGroundScale(const float2 ndc, device const HeatmapBlurPropsUBO& props) {
+    const float transition = props.globe_ray.w;
+    const float2 flat_scale = transition < 1.0 ? groundScale(ndc, props) : float2(0.0);
+    return transition > 0.0 ? mix(flat_scale, globeScale(ndc, props), transition) : flat_scale;
+}
+
 half4 fragment fragmentMain(FragmentStage in [[stage_in]],
                             device const HeatmapBlurPropsUBO& props [[buffer(idHeatmapBlurPropsUBO)]],
                             texture2d<float, access::sample> image [[texture(0)]],
@@ -193,7 +222,7 @@ half4 fragment fragmentMain(FragmentStage in [[stage_in]],
     // The spread follows the ground: it is wider where a pixel of ground spans more of the screen.
     // Below 0.15 texels a neighbor's weight is under 1e-9, so a copy is exact, and the first tap's
     // weight can no longer round to 0 and make a pair's offset 0 / 0.
-    const float sigma = props.sigma * dot(groundScale(ndc, props), props.axis);
+    const float sigma = props.sigma * dot(drawnGroundScale(ndc, props), props.axis);
     if (!(sigma >= 0.15)) { // also a spread that is not a number
         return half4(image.sample(image_sampler, pos).r, 1.0, 1.0, 1.0);
     }

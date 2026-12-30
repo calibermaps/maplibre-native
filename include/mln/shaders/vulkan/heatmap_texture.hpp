@@ -119,6 +119,10 @@ layout(set = LAYER_SET_INDEX, binding = idHeatmapBlurPropsUBO) uniform HeatmapBl
     vec4 clip_to_ground_w;
     vec2 image_share;
     vec2 screen_share;
+    vec4 globe_eye; // w is globe_eye_height
+    vec4 globe_ray; // w is globe_transition
+    vec4 globe_ray_x; // w is globe_pixel
+    vec4 globe_ray_y;
 } props;
 
 layout(set = DRAWABLE_IMAGE_SET_INDEX, binding = 0) uniform sampler2D image_sampler;
@@ -156,6 +160,31 @@ vec2 groundScale(const vec2 ndc) {
     return vec2(length(across), length(down));
 }
 
+// The same on the globe, from the steps that the ground takes, where the line of sight meets it, from one pixel
+// of the screen to the next, across and down.
+vec2 globeScale(const vec2 ndc) {
+    const vec3 eye = props.globe_eye.xyz;
+    const vec3 ray = props.globe_ray.xyz + ndc.x * props.globe_ray_x.xyz + ndc.y * props.globe_ray_y.xyz;
+    const float b = dot(ray, eye);
+    const float d = b * b - dot(ray, ray) * props.globe_eye.w;
+    if (b >= 0.0 || d <= 0.0) {
+        return vec2(0.0);
+    }
+    const float slant = sqrt(d);
+    const float t = props.globe_eye.w / (slant - b);
+    const vec3 up = eye + t * ray;
+    const vec3 across = (props.globe_ray_x.xyz + ray * (dot(props.globe_ray_x.xyz, up) / slant)) * t / props.half_size.x;
+    const vec3 down = (props.globe_ray_y.xyz + ray * (dot(props.globe_ray_y.xyz, up) / slant)) * t / props.half_size.y;
+    return props.globe_ray_x.w * vec2(length(down), length(across)) / length(cross(across, down));
+}
+
+// Between the two projections the ground is drawn between them too, and so is its scale.
+vec2 drawnGroundScale(const vec2 ndc) {
+    const float transition = props.globe_ray.w;
+    const vec2 flat_scale = transition < 1.0 ? groundScale(ndc) : vec2(0.0);
+    return transition > 0.0 ? mix(flat_scale, globeScale(ndc), transition) : flat_scale;
+}
+
 void main() {
     if (props.ratio.x > 0.0) {
         out_color = vec4(area(), 1.0, 1.0, 1.0);
@@ -177,7 +206,7 @@ void main() {
     // The spread follows the ground: it is wider where a pixel of ground spans more of the screen.
     // Below 0.15 texels a neighbor's weight is under 1e-9, so a copy is exact, and the first tap's
     // weight can no longer round to 0 and make a pair's offset 0 / 0.
-    const float sigma = props.sigma * dot(groundScale(ndc), props.axis);
+    const float sigma = props.sigma * dot(drawnGroundScale(ndc), props.axis);
     if (!(sigma >= 0.15)) { // also a spread that is not a number
         out_color = vec4(texture(image_sampler, pos).r, 1.0, 1.0, 1.0);
         return;

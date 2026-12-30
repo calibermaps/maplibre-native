@@ -4,6 +4,7 @@
 
 #include <mln/gfx/context.hpp>
 #include <mln/gfx/drawable.hpp>
+#include <mln/map/vertical_perspective_projection.hpp>
 #include <mln/renderer/layer_group.hpp>
 #include <mln/renderer/paint_parameters.hpp>
 #include <mln/renderer/render_static_data.hpp>
@@ -154,6 +155,33 @@ void HeatmapBlurTweaker::execute(LayerGroupBase& layerGroup, const PaintParamete
                               static_cast<float>((h[0][1] * h[2][0] - h[0][0] * h[2][1]) * scale),
                               static_cast<float>((h[0][0] * h[1][1] - h[0][1] * h[1][0]) * scale),
                               0.0f};
+
+    props.globe_transition = static_cast<float>(state.getProjectionTransition());
+    if (state.isGlobeRendering()) {
+        const vec3 eye = state.getGlobeCameraPosition();
+        const mat4& clipToGlobe = state.getInverseGlobeViewProjectionMatrix();
+        // From the camera to a point of clip space, times the point's w: linear in the point, whatever its w.
+        const auto toPoint = [&](const vec4& clip) {
+            const vec4 p = matrix::transformMat4(clip, clipToGlobe);
+            return vec3{p[0] - eye[0] * p[3], p[1] - eye[1] * p[3], p[2] - eye[2] * p[3]};
+        };
+        const vec3 middle = toPoint({0, 0, 1, 1});
+        const double distance = std::hypot(middle[0], middle[1], middle[2]);
+        const auto toFloat = [](const vec3& v, const double divisor) {
+            return std::array<float, 3>{static_cast<float>(v[0] / divisor),
+                                        static_cast<float>(v[1] / divisor),
+                                        static_cast<float>(v[2] / divisor)};
+        };
+        props.globe_eye = toFloat(eye, 1.0);
+        // Worked out here, in double precision: close to the ground it is the small difference of two large numbers.
+        props.globe_eye_height = static_cast<float>(eye[0] * eye[0] + eye[1] * eye[1] + eye[2] * eye[2] - 1.0);
+        props.globe_ray = toFloat(middle, distance);
+        props.globe_ray_x = toFloat(toPoint({1, 0, 0, 0}), distance);
+        props.globe_ray_y = toFloat(toPoint({0, 1, 0, 0}), distance);
+        props.globe_pixel = static_cast<float>(
+            1.0 / VerticalPerspectiveProjection::globeRadiusPixels(Projection::worldSize(state.getScale()),
+                                                                   state.getLatLng().latitude()));
+    }
     layerGroup.mutableUniformBuffers().createOrUpdate(idHeatmapBlurPropsUBO, &props, parameters.context);
 }
 
