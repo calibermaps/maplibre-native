@@ -649,7 +649,8 @@ const MLNExceptionName MLNUnsupportedRegionTypeException = @"MLNUnsupportedRegio
                          NSLocalizedDescriptionKey : @(mln::util::toString(exception).c_str()),
                        }];
           }
-          dispatch_sync(dispatch_get_main_queue(), ^{
+          // Not dispatch_sync: the main thread waits for this one in -pauseFileSource:
+          dispatch_async(dispatch_get_main_queue(), ^{
             completion(error);
           });
         }

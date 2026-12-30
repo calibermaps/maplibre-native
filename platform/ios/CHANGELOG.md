@@ -21,6 +21,10 @@ MapLibre welcomes participation and contributions from everyone. Please read [`M
 - Fix a crash on a worker thread in `mtl::Texture2D::updateSamplerConfiguration()` while the map loads its first tiles ([#4969](https://github.com/maplibre/maplibre-native/pull/4969)).
 - `number-format` applies `min-fraction-digits` and `max-fraction-digits` to currencies, as MapLibre GL JS does: `["number-format", 12.3, {"locale": "en-US", "currency": "USD", "max-fraction-digits": 0}]` shows `$12` instead of `$12.30`. An omitted limit keeps the currency's own digits ([#4744](https://github.com/maplibre/maplibre-native/pull/4744), [#4986](https://github.com/maplibre/maplibre-native/pull/4986)).
 
+### Bug fixes
+
+- The app no longer freezes, and is no longer ended by iOS, when it goes to the background while `-[MLNOfflineStorage setMaximumAmbientCacheSize:withCompletionHandler:]` finishes.
+
 ## 7.1.0
 
 ### Features
