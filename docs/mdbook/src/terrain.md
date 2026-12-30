@@ -48,7 +48,7 @@ See the platform pages for examples: [Android](https://maplibre.org/maplibre-nat
 ## What terrain does to layers
 
 - Background, fill, line, raster, hillshade and color-relief layers are draped on the terrain mesh.
-- Symbol, circle, heatmap and fill-extrusion layers sit on the terrain surface, and symbols, circles and heatmap kernels behind a ridge are hidden.
+- Symbol, circle, heatmap and fill-extrusion layers sit on the terrain surface, and symbols, circles and heatmap kernels behind a ridge are hidden. A heatmap of lines or polygons (`heatmap-geometry-mode`) lies on the ground.
 - Custom layers are not draped. They draw after the terrain with its depth buffer, so a custom layer that tests depth is hidden by terrain in front of it.
 - On Android and iOS, markers, view annotations and projection calls (`Projection.toScreenLocation`, `convertCoordinate:toPointToView:`) use the terrain surface. macOS does not yet.
 
