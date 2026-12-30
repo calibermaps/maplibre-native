@@ -2,17 +2,16 @@
   "version": 8,
   "metadata": {
     "test": {
+      "centerClampedToGround": true,
       "height": 512,
-      "width": 512,
-      "description": "GL JS's polygon/terrain, at zoom 12 and exaggeration 1 rather than 13 and 2, since native's terrain camera keeps its height over sea level and there would sit inside the ridge.",
-      "allowed": 0.0005
+      "width": 512
     }
   },
   "center": [
     11.52517,
     47.34487
   ],
-  "zoom": 12,
+  "zoom": 13,
   "pitch": 60,
   "sources": {
     "terrain": {
@@ -158,6 +157,6 @@
   ],
   "terrain": {
     "source": "terrain",
-    "exaggeration": 1
+    "exaggeration": 2
   }
 }

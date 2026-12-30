@@ -2,9 +2,9 @@
   "version": 8,
   "metadata": {
     "test": {
+      "centerClampedToGround": true,
       "width": 256,
-      "height": 256,
-      "maxPitch": 85
+      "height": 256
     }
   },
   "center": [
