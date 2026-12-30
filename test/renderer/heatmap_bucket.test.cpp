@@ -191,7 +191,7 @@ TEST(HeatmapBucket, ShapesAreSplitOnTheGlobeOnly) {
     }
     const GeometryCollection line = {{{0, 100}, {8000, 100}}};
     const GeometryCollection polygon = {{{100, 0}, {8000, 0}, {8000, 100}, {100, 100}, {100, 0}}};
-    const auto reachesThePole = [](const HeatmapBucket& bucket) {
+    const auto reachesThePole = [](HeatmapBucket& bucket) {
         const auto vertices = fillVertices(bucket);
         return std::any_of(vertices.begin(), vertices.end(), [](const auto& v) { return v.y == util::NORTH_POLE_Y; });
     };
